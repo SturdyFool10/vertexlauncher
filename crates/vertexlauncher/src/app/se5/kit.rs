@@ -14,16 +14,17 @@ use vertex_shell::palette::Palette;
 use vertex_shell::sturdy::glam::{Vec2, Vec4};
 use vertex_shell::sturdy::ui::{
     AlignX, AlignY, AttachPoint, Border, ChildAlignment, Clip, CornerRadius, Direction,
-    ElementDesc, ElementScope, FloatTarget, Floating, ImageFit, ImageSampling, Padding, Sizing, TextStyle,
+    ElementDesc, ElementScope, FloatTarget, Floating, ImageFit, ImageSampling, Padding, Proximity, Sizing, TextStyle,
     TextWrap, Ui,
 };
 use vertex_shell::sturdy::Key;
+use vertex_shell::sturdy::interaction::{collapse_content_id, CollapseFrame};
 use vertex_shell::sturdy::ui_kit::{
     self, FocusNavigator, ModalStyle, NavInput, PopupStyle,
 };
 use vertex_shell::sturdy::widgets::{
     ButtonState, DropdownState, ScrollAreaState, ScrollbarStyle, SliderConfig, SliderInput,
-    SliderKey, SliderState, TextEditState, ToggleState,
+    InputFilter, SliderKey, SliderState, TextEditState, ToggleState, Easing,
 };
 
 /// Layers of floating UI, lowest to highest. Modals are at 2000 (a few go slightly above), so dropdowns and menus sit
@@ -48,37 +49,20 @@ pub const CONTROL_HEIGHT: f32 = 34.0;
 const SEARCHABLE_DROPDOWN_THRESHOLD: usize = 12;
 
 /// Seconds since the UI started: the clock for indeterminate progress bars.
-/// Animation state of one [`Kit::collapsible`].
+/// A section shown fully open with no animation (a search is listing it).
+fn open_frame() -> CollapseFrame {
+    CollapseFrame {
+        progress: 1.0,
+        visible: true,
+        height: None,
+        clip: false,
+    }
+}
+
+/// What the user chose for one [`Kit::collapsible`]; the animation itself is the engine's ([`Ui::collapse`]).
 #[derive(Default)]
 struct Collapse {
     open: bool,
-    /// 0 = closed, 1 = open.
-    progress: f32,
-    /// The content's height when last laid out, which the animation is a fraction of.
-    height: f32,
-    last_frame: f64,
-}
-
-/// `text` reduced to what a number can contain: digits, at most one `.` when `decimals`, and a leading `-` when
-/// `negative`. At most 12 characters.
-fn filter_number_text(text: &str, decimals: bool, negative: bool) -> String {
-    let mut out = String::new();
-    let mut dot = false;
-    for ch in text.chars() {
-        let keep = match ch {
-            '0'..='9' => true,
-            '.' if decimals && !dot => {
-                dot = true;
-                true
-            }
-            '-' if negative && out.is_empty() => true,
-            _ => false,
-        };
-        if keep && out.len() < 12 {
-            out.push(ch);
-        }
-    }
-    out
 }
 
 /// A formatted value split into its leading number and what follows ("100%" into "100" and "%").
@@ -292,9 +276,14 @@ fn label_text(ui: &mut Ui<'_>, text: &str, style: &TextStyle) {
     }
     let text = launcher_ui::privacy::scrub(text);
     match MODAL_WIDTH.get() {
-        Some(width) if style.wrap != TextWrap::None => {
-            ui.text(&break_long_words(ui, &text, style, width), style)
-        }
+        // Inside a dialog a word wider than the dialog (a path, a URL) is broken between characters, by the engine.
+        Some(_) if style.wrap != TextWrap::None => ui.text(
+            &text,
+            &TextStyle {
+                wrap: TextWrap::Anywhere,
+                ..style.clone()
+            },
+        ),
         _ => ui.text(&text, style),
     }
 }
@@ -325,39 +314,6 @@ pub fn with_text_width<R>(width: f32, draw: impl FnOnce() -> R) -> R {
     let result = draw();
     TEXT_WIDTH.set(previous);
     result
-}
-
-/// `text` with any run of non-space characters wider than `max_width` (a long path or URL, which word wrapping cannot
-/// split) broken over several lines.
-fn break_long_words(ui: &Ui<'_>, text: &str, style: &TextStyle, max_width: f32) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let split = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (word, tail) = rest.split_at(split);
-        if word.chars().count() > 12 && ui.measure_text(style, word).x > max_width {
-            let mut line = String::new();
-            for ch in word.chars() {
-                line.push(ch);
-                if ui.measure_text(style, &line).x > max_width && line.chars().count() > 1 {
-                    line.pop();
-                    out.push_str(&line);
-                    out.push('\n');
-                    line.clear();
-                    line.push(ch);
-                }
-            }
-            out.push_str(&line);
-        } else {
-            out.push_str(word);
-        }
-        let gap = tail
-            .find(|c: char| !c.is_whitespace())
-            .unwrap_or(tail.len());
-        out.push_str(&tail[..gap]);
-        rest = &tail[gap..];
-    }
-    out
 }
 
 /// A dialog. Like `ui_kit::modal`, but its content sits in a column exactly as wide as the panel's inside, so nothing
@@ -467,12 +423,6 @@ pub struct LogSelection {
     pub menu: ui_kit::PopupState,
     /// The line the menu was opened on.
     pub menu_line: usize,
-    /// Frames the view has stayed off the bottom while following.
-    pub away_frames: u32,
-    /// A jump to the newest line was asked for but the log element did not exist yet to receive it.
-    pub pending_scroll: bool,
-    /// Frames left in which the view is still catching up with a jump, so it is not mistaken for the user leaving.
-    pub settle_frames: u8,
 }
 
 impl LogSelection {
@@ -537,7 +487,6 @@ pub enum ButtonKind {
 struct MenuAnim {
     /// 0 = folded away, 1 = fully open.
     progress: f32,
-    last_call: f64,
     was_open: bool,
     /// Frames it has been open; the click that opened it must not also close it.
     frames: u32,
@@ -596,8 +545,6 @@ pub struct Kit {
     pub heads: super::avatar::AvatarHeads,
     /// The picture on the skins screen's "Random" cape tile.
     pub cape_dice: super::cape_dice::CapeDiceFx,
-    /// Icon render scale from the anti-aliasing setting.
-    pub svg_supersample: u32,
     /// Which bold/italic faces the current font has, per styled role (see `fonts::StyledFaces`).
     pub styled_faces: super::fonts::StyledFaces,
     buttons: HashMap<String, ButtonState>,
@@ -661,7 +608,6 @@ impl Kit {
             images: ImageCache::default(),
             heads: Default::default(),
             cape_dice: Default::default(),
-            svg_supersample: 2,
             styled_faces: Default::default(),
             buttons: HashMap::new(),
             toggles: HashMap::new(),
@@ -1032,7 +978,7 @@ impl Kit {
 
     /// A themed icon `size` pixels square.
     pub fn icon(&self, ui: &mut Ui<'_>, icon: Icon, size: f32, color: Vec4) {
-        icons::draw(ui, icon, size, color, self.svg_supersample);
+        icons::draw(ui, icon, size, color);
     }
 
     /// What the console `id` shows: its lines with repeats merged (`launcher_ui::log_collapse`). Each frame only the
@@ -1680,7 +1626,6 @@ impl Kit {
                 fade_id.clone(),
                 MenuAnim {
                     was_open: false,
-                    last_call: uptime(),
                     ..current
                 },
             );
@@ -1718,7 +1663,6 @@ impl Kit {
         const OPEN_SECONDS: f32 = 0.16;
         const CLOSE_SECONDS: f32 = 0.12;
         let delta = self.delta_seconds.clamp(0.0, 0.1);
-        let now = uptime();
         let viewport = ui.viewport_size();
         let body_id = format!("{id}::body");
         let outer = ui.element_bounds(id).map(|(_, size)| size);
@@ -1734,12 +1678,11 @@ impl Kit {
             open = false;
         }
         let entry = self.menu_anim.entry(id.to_owned()).or_default();
-        if open && !entry.was_open && now - entry.last_call > 0.1 {
+        if open && !entry.was_open && ui.is_new(id) {
             // Opened after it had stopped being drawn: unfold from the start.
             entry.progress = 0.0;
         }
         entry.was_open = open;
-        entry.last_call = now;
         entry.frames = if open { frames.saturating_add(1) } else { 0 };
         if open {
             entry.progress = (entry.progress + delta / OPEN_SECONDS).min(1.0);
@@ -2326,7 +2269,8 @@ impl Kit {
     }
 
     /// A text field for a number: it refuses every character that no valid value contains, as it is typed or pasted
-    /// (digits; one `.` when `decimals`; a leading `-` when `negative`). Otherwise it is [`Kit::text_field_ex`].
+    /// (digits; one `.` when `decimals`; a leading `-` when `negative`), by the engine's input filter. Otherwise it is
+    /// [`Kit::text_field_ex`].
     pub fn number_text_field(
         &mut self,
         ui: &mut Ui<'_>,
@@ -2336,15 +2280,20 @@ impl Kit {
         decimals: bool,
         negative: bool,
     ) -> vertex_shell::sturdy::widgets::TextInputResult {
-        let result = self.text_field_ex(ui, id, value, "", false, Sizing::Fixed(width));
-        if result.changed {
-            let filtered = filter_number_text(value, decimals, negative);
-            if filtered != *value {
-                if let Some(state) = self.texts.get_mut(id) {
-                    state.set_text(&filtered);
-                }
-                *value = filtered;
+        let filter = match (decimals, negative) {
+            (false, false) => InputFilter::UnsignedInteger,
+            (false, true) => InputFilter::Integer,
+            (true, false) => InputFilter::UnsignedDecimal,
+            (true, true) => InputFilter::Decimal,
+        };
+        let result = self.text_field_filtered(ui, id, value, "", false, Sizing::Fixed(width), filter);
+        // At most 12 characters: more cannot be part of any value the settings take.
+        if value.chars().count() > 12 {
+            let shortened: String = value.chars().take(12).collect();
+            if let Some(state) = self.texts.get_mut(id) {
+                state.set_text(&shortened);
             }
+            *value = shortened;
         }
         result
     }
@@ -2413,6 +2362,20 @@ impl Kit {
         masked: bool,
         width: Sizing,
     ) -> vertex_shell::sturdy::widgets::TextInputResult {
+        self.text_field_filtered(ui, id, value, placeholder, masked, width, InputFilter::Any)
+    }
+
+    /// [`Kit::text_field_ex`] that refuses, as it is typed or pasted, every character `filter` does not allow.
+    fn text_field_filtered(
+        &mut self,
+        ui: &mut Ui<'_>,
+        id: &str,
+        value: &mut String,
+        placeholder: &str,
+        masked: bool,
+        width: Sizing,
+        filter: InputFilter,
+    ) -> vertex_shell::sturdy::widgets::TextInputResult {
         let mut style = self.palette.text_input(
             self.input_font(),
             self.typography
@@ -2422,6 +2385,7 @@ impl Kit {
                 .round() as u16,
         );
         style.mask_characters = masked;
+        style.input_filter = filter;
         let nav_focused = self.focusable(id);
         self.cursor_target(id, CursorKind::Text);
         let activated = self.focus.activated(id);
@@ -2461,19 +2425,10 @@ impl Kit {
         result
     }
 
-    /// Whether the element `id` was on screen (inside `scroll_id`'s viewport, with `margin` to spare) as of the last
-    /// frame. Unknown elements count as visible so first frames load their images.
+    /// Whether the element `id` is on screen (inside `scroll_id`'s viewport, with `margin` to spare), by the engine's
+    /// reckoning from the last layout. Unknown elements count as near so first frames load their images.
     pub fn near_viewport(&self, ui: &Ui<'_>, scroll_id: &str, id: &str, margin: f32) -> bool {
-        let (Some(metrics), Some((position, size))) =
-            (ui.scroll_metrics(scroll_id), ui.element_bounds(id))
-        else {
-            return true;
-        };
-        let Some((origin, _)) = ui.element_bounds(scroll_id) else {
-            return true;
-        };
-        let top = position.y - origin.y;
-        top + size.y >= -margin && top <= metrics.container_size.y + margin
+        ui.proximity(id, margin, Some(scroll_id)) != Proximity::Far
     }
 
     /// A section that expands and collapses with an animation. The header is the label on the left, a gap, a rule that
@@ -2506,8 +2461,8 @@ impl Kit {
         } else {
             was_open
         };
-        let (progress, eased) = self.animate_collapse(id, open);
-        let (progress, eased) = if force_open { (1.0, 1.0) } else { (progress, eased) };
+        let frame = if force_open { open_frame() } else { self.animate_collapse(ui, id, open) };
+        let eased = frame.progress;
 
         let hovered = ui.hovered(&header_id);
         {
@@ -2535,11 +2490,10 @@ impl Kit {
                     self.palette.text
                 } else {
                     self.palette.text_muted
-                },
-                self.svg_supersample,
+                }
             );
         }
-        self.collapse_body(ui, id, progress, eased, SPACE_MD, |ui, kit| {
+        self.collapse_body(ui, id, frame, SPACE_MD, |ui, kit| {
             body(ui, kit);
             kit.fill_rule(ui, kit.palette.border_muted);
         });
@@ -2576,8 +2530,8 @@ impl Kit {
         } else {
             was_open
         };
-        let (progress, eased) = self.animate_collapse(id, open);
-        let (progress, eased) = if force_open { (1.0, 1.0) } else { (progress, eased) };
+        let frame = if force_open { open_frame() } else { self.animate_collapse(ui, id, open) };
+        let eased = frame.progress;
         let hovered = ui.hovered(&header_id);
         let _card = self.card(ui, id, 0);
         {
@@ -2600,8 +2554,7 @@ impl Kit {
                 Icon::ChevronDown,
                 270.0 + 90.0 * eased,
                 CHEVRON,
-                if hovered { self.palette.text } else { self.palette.text_muted },
-                self.svg_supersample,
+                if hovered { self.palette.text } else { self.palette.text_muted }
             );
         }
         // The space under the header grows and shrinks with the body.
@@ -2612,82 +2565,46 @@ impl Kit {
                     .height(Sizing::Fixed(f32::from(SPACE_MD) * eased)),
             ),
         );
-        self.collapse_body(ui, id, progress, eased, SPACE_MD, body);
+        self.collapse_body(ui, id, frame, SPACE_MD, body);
     }
 
-    /// Moves the open/close animation of section `id` toward `open` and returns its (progress, eased progress), both
-    /// 0 when closed and 1 when open. A section seen for the first time starts at its target, with no animation.
-    pub fn animate_collapse(&mut self, id: &str, open: bool) -> (f32, f32) {
+    /// Moves the open/close animation of section `id` toward `open` (the engine keeps its state). A section seen for the
+    /// first time starts at its target, with no animation. `progress` is 0 when closed and 1 when open, already eased.
+    pub fn animate_collapse(&mut self, ui: &Ui<'_>, id: &str, open: bool) -> CollapseFrame {
         const SECONDS: f32 = 0.22;
-        let now = uptime();
-        let target = if open { 1.0 } else { 0.0 };
-        let entry = self
-            .collapsibles
-            .entry(id.to_owned())
-            .or_insert_with(|| Collapse {
-                progress: target,
-                last_frame: now,
-                ..Collapse::default()
-            });
-        entry.open = open;
-        let delta = (now - entry.last_frame).clamp(0.0, 0.1) as f32;
-        entry.last_frame = now;
-        if entry.progress < target {
-            entry.progress = (entry.progress + delta / SECONDS).min(target);
-        } else if entry.progress > target {
-            entry.progress = (entry.progress - delta / SECONDS).max(target);
-        }
-        let progress = entry.progress;
-        if progress != target {
-        }
-        let eased = if progress < 0.5 {
-            2.0 * progress * progress
-        } else {
-            1.0 - (-2.0 * progress + 2.0).powi(2) / 2.0
-        };
-        (progress, eased)
+        self.collapsibles.entry(id.to_owned()).or_default().open = open;
+        ui.collapse(id, open, SECONDS, Easing::QuadInOut, 0.0)
     }
 
-    /// The part of a section that reveals: nothing while closed, a clip whose height follows `eased` while moving, and
+    /// The part of a section that reveals: nothing while closed, a clip whose height follows `frame` while moving, and
     /// the plain content when open. `gap` is the space between the content's children.
     pub fn collapse_body(
         &mut self,
         ui: &mut Ui<'_>,
         id: &str,
-        progress: f32,
-        eased: f32,
+        frame: CollapseFrame,
         gap: u16,
         body: impl FnOnce(&mut Ui<'_>, &mut Kit),
     ) {
-        if progress <= 0.0 {
+        if !frame.visible {
             return;
         }
-        let content_id = format!("{id}::content");
-        let known_height = self.collapsibles.get(id).map_or(0.0, |c| c.height);
-        // Fully open: natural height, so the body can change size. Otherwise a clip whose height follows the animation,
-        // from the content height measured on an earlier frame.
-        let clip = if progress >= 1.0 {
-            ElementDesc::new().height(Sizing::Fit)
-        } else {
-            ElementDesc::new()
-                .height(Sizing::Fixed((known_height * eased).max(1.0)))
-                .clip(Clip::vertical())
+        let clip = match frame.height {
+            Some(height) if frame.clip => ElementDesc::new()
+                .height(Sizing::Fixed(height.max(1.0)))
+                .clip(Clip::vertical()),
+            _ => ElementDesc::new().height(Sizing::Fit),
         };
-        {
-            let _clip = ui.element(&clip.id(format!("{id}::clip")).width(Sizing::Grow));
-            let _content = ui.element(
-                &ElementDesc::new()
-                    .id(content_id.clone())
-                    .width(Sizing::Grow)
-                    .height(Sizing::Fit)
-                    .direction(Direction::TopToBottom)
-                    .child_gap(gap),
-            );
-            body(ui, self);
-        }
-        if let Some((_, size)) = ui.element_bounds(&content_id) {
-            self.collapsibles.entry(id.to_owned()).or_default().height = size.y;
-        }
+        let _clip = ui.element(&clip.id(format!("{id}::clip")).width(Sizing::Grow));
+        let _content = ui.element(
+            &ElementDesc::new()
+                .id(collapse_content_id(id))
+                .width(Sizing::Grow)
+                .height(Sizing::Fit)
+                .direction(Direction::TopToBottom)
+                .child_gap(gap),
+        );
+        body(ui, self);
     }
 
     /// A one-pixel rule that takes the rest of its row's width, or a full-width one in a column.
@@ -2994,10 +2911,9 @@ impl Kit {
         let room = if on_right { room_right } else { room_left };
         let width = wanted.min(room.max(80.0)).max(40.0);
 
-        // Height from last frame's layout of this very tooltip (it wraps, so it is not known before), to keep it inside
-        // the window vertically.
+        // The wrapped height is known this frame, so the tooltip stays inside the window on the frame it appears.
         let tip_id = format!("{anchor_id}::tooltip");
-        let height = ui.element_bounds(&tip_id).map_or(28.0, |(_, size)| size.y);
+        let height = ui.measure_text_wrapped(&style, &shown, width - pad).y + f32::from(PAD_Y) * 2.0 + 2.0;
         let x = if on_right {
             pointer.x + GAP
         } else {

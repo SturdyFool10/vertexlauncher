@@ -34,7 +34,6 @@ toml.workspace = true
 modrinth.workspace = true
 curseforge.workspace = true
 image.workspace = true
-pulldown-cmark.workspace = true
 flate2 = "1.1"
 ureq.workspace = true
 tar = "0.4"
@@ -48,7 +47,7 @@ regex = "1"
 vertex_shell.workspace = true
 vertex_theme.workspace = true
 # The binary forwards the engine's native link directives to Cargo so they reach the final link.
-sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "0c676d95ec658120d5a171389b8d6c64d66eadeb", features = ["prebuilt-deps", "bundled-openssl"] }
+sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "1fe62053db28c7707ead500f2e7342a07d3c6770", features = ["prebuilt-deps", "bundled-openssl"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = "0.6.2"

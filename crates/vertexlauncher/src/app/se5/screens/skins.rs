@@ -43,11 +43,6 @@ pub struct SkinsView {
     gpu_failure: Option<GpuFailure>,
     /// Failures in a row since the preview last drew; sets the length of the pause.
     gpu_failures_in_a_row: u32,
-    /// Physical pixels per layout unit of the display the window is on (0 = not asked yet), and when it was asked.
-    display_scale: f32,
-    display_scale_checked: f64,
-    /// The window position and size `display_scale` was worked out for.
-    display_scale_key: Option<(i32, i32, u32, u32)>,
 }
 
 /// Why the GPU preview is not showing, and when it will be tried again.
@@ -215,7 +210,7 @@ fn preview(
         PREVIEW_HEIGHT as u32,
     );
 
-    let scale = display_scale(ui, view, now);
+    let scale = display_scale(ui);
 
     // Camera: drag to turn the model; it keeps turning with the drag's speed and eases to a stop.
     // The engine only learns of a release that happens over the window, so a button let go elsewhere would leave the
@@ -395,36 +390,14 @@ fn cursor_outside_window(ui: &mut Ui<'_>) -> bool {
     local.x < 0 || local.y < 0 || local.x >= size.x as i32 || local.y >= size.y as i32
 }
 
-/// Physical pixels per layout unit of the display the window is on, from the display list. The list is only read when
-/// the window has moved or been resized since the last time (and every half minute): enumerating displays is not free,
-/// and the answer changes only when the window changes monitor. 1 when it cannot be told.
-fn display_scale(ui: &mut Ui<'_>, view: &mut SkinsView, now: f64) -> f32 {
-    let mut engine = ui.engine();
-    let Some(mut window) = engine.primary_window_control() else {
-        return if view.display_scale > 0.0 { view.display_scale } else { 1.0 };
-    };
-    let placement = window.position().zip(window.size());
-    let key = placement.map(|(position, size)| (position.x, position.y, size.x, size.y));
-    // Asked again only when the window moved or changed size (the only ways its display changes): the enumeration it takes is a
-    // long frame, and doing it on a timer showed up as a periodic stall.
-    if view.display_scale > 0.0 && key == view.display_scale_key {
-        return view.display_scale;
-    }
-    view.display_scale_checked = now;
-    view.display_scale_key = key;
-    let center = placement.map(|(position, size)| (position.x + size.x as i32 / 2, position.y + size.y as i32 / 2));
-    let displays = window.displays();
-    let containing = center.and_then(|(x, y)| {
-        displays.iter().find(|display| {
-            let bounds = &display.bounds;
-            x >= bounds.x && y >= bounds.y && x < bounds.x + bounds.width as i32 && y < bounds.y + bounds.height as i32
-        })
-    });
-    let scale = containing
-        .or_else(|| displays.iter().find(|display| display.primary))
-        .map_or(1.0, |display| display.content_scale);
-    view.display_scale = if scale.is_finite() { scale.clamp(1.0, 4.0) } else { 1.0 };
-    view.display_scale
+/// Physical pixels per layout unit of the display the window is on, from the engine, which keeps it current as the window
+/// changes monitor (cheap to ask every frame). 1 when it cannot be told.
+fn display_scale(ui: &mut Ui<'_>) -> f32 {
+    let scale = ui
+        .engine()
+        .primary_window_control()
+        .map_or(1.0, |mut window| window.content_scale());
+    if scale.is_finite() { scale.clamp(1.0, 4.0) } else { 1.0 }
 }
 
 enum GpuPicture {

@@ -214,7 +214,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit) {
         let open = OPEN.lock().is_ok_and(|open| open.contains(&index));
         let card_id = format!("legal::notice::{index}");
         let _card = kit.card(ui, &card_id, kit::SPACE_SM);
-        let (progress, eased) = kit.animate_collapse(&card_id, open);
+        let frame = kit.animate_collapse(ui, &card_id, open);
         let header_id = format!("legal::notice::{index}::header");
         let markdown = MARKDOWN.lock().is_ok_and(|on| on.contains(&index));
         let _top = ui.element(
@@ -248,10 +248,9 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit) {
             icons::draw_turned(
                 ui,
                 Icon::ChevronDown,
-                270.0 + 90.0 * eased,
+                270.0 + 90.0 * frame.progress,
                 16.0,
                 kit.palette.text,
-                kit.svg_supersample,
             );
             kit::label(
                 ui,
@@ -280,7 +279,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit) {
                 open.insert(index);
             }
         }
-        kit.collapse_body(ui, &card_id, progress, eased, kit::SPACE_SM, |ui, kit| {
+        kit.collapse_body(ui, &card_id, frame, kit::SPACE_SM, |ui, kit| {
             kit::label(
                 ui,
                 &notice.source,
@@ -307,16 +306,12 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit) {
                 );
                 kit.scrollbar(ui, &text_id);
                 if markdown {
-                    // The room the text has: the box as last drawn, less its padding and the scrollbar.
-                    let width = ui
-                        .element_bounds(&text_id)
-                        .map_or(480.0, |(_, size)| size.x - 2.0 * f32::from(kit::SPACE_MD) - 14.0);
                     let clicked = VIEWS.with(|views| {
                         views
                             .borrow_mut()
                             .entry(index)
                             .or_insert_with(|| Document::new(&notice.text))
-                            .show(ui, kit, &format!("legal::notice::{index}::markdown-view"), width)
+                            .show(ui, kit, &format!("legal::notice::{index}::markdown-view"))
                     });
                     if let Some(url) = clicked
                         && let Err(err) = launcher_ui::desktop::open_url(&url)

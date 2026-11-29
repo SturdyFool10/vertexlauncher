@@ -1107,13 +1107,8 @@ impl App {
         // The engine rasterises each icon with a mip chain, so every supersample step (2x, 3x, 4x) is filtered cleanly
         // when drawn smaller.
         let supersample = self.state.config.svg_aa_mode().supersample_scale();
-        // Rasters only ever grow when asked for a larger size, so a lower setting would keep the old raster and a
-        // changed one would not be applied evenly: start a new sizing epoch and every icon is re-rasterised at exactly
-        // the size the next draw asks for. Nothing is unloaded, so no icon is ever missing for a frame.
-        if self.kit.svg_supersample != supersample {
-            ui.clear_svg_cache();
-        }
-        self.kit.svg_supersample = supersample;
+        // The engine re-rasterises every icon once whenever this changes, so no icon is ever missing for a frame.
+        ui.set_svg_raster_scale(supersample as f32);
         if ui.text_raster_mode() != mode {
             ui.set_text_raster_mode(mode);
         }

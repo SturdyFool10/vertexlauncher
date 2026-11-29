@@ -28,7 +28,6 @@ struct TabView {
     /// Following has caught up with the bottom since it was enabled. Until then, being scrolled up is not the user
     /// leaving: they enabled follow from there, and the next line moves the view down.
     engaged: bool,
-    last_line_count: usize,
 }
 
 impl Default for TabView {
@@ -36,7 +35,6 @@ impl Default for TabView {
         Self {
             follow: true,
             engaged: false,
-            last_line_count: 0,
         }
     }
 }
@@ -174,7 +172,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
     let shown_lines = kit.leveled_log(&lines_id, &merged, min_level);
     let tab = state.console.tabs.entry(tab_id).or_default();
     let follow = tab.follow;
-    let (count, left_bottom, at_bottom) = log_lines_view(
+    let (left_bottom, at_bottom) = log_lines_view(
         ui,
         kit,
         &lines_id,
@@ -182,9 +180,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         &tr!("Nothing logged yet."),
         follow,
         tab.engaged,
-        tab.last_line_count,
     );
-    tab.last_line_count = count;
     tab.engaged = follow && (tab.engaged || at_bottom);
     if follow && left_bottom {
         // The user scrolled up to read something; following would drag the view back down under them.
@@ -195,10 +191,10 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
 /// A virtualised, colour-coded log viewer: only the visible lines are built. Lines are coloured by their ANSI codes
 /// or, failing that, their severity. Returns the number of lines shown.
 pub fn log_lines(ui: &mut Ui<'_>, kit: &mut Kit, id: &str, lines: &[String], empty_text: &str) {
-    let _ = log_lines_view(ui, kit, id, lines, empty_text, false, false, lines.len());
+    let _ = log_lines_view(ui, kit, id, lines, empty_text, false, false);
 }
 
-/// Returns the number of lines shown, whether the view left the bottom while following (only once `engaged`), and
+/// Returns whether the view left the bottom while following (only once `engaged`), and
 /// whether the view currently shows the bottom.
 fn log_lines_view(
     ui: &mut Ui<'_>,
@@ -208,8 +204,7 @@ fn log_lines_view(
     empty_text: &str,
     follow: bool,
     engaged: bool,
-    last_count: usize,
-) -> (usize, bool, bool) {
+) -> (bool, bool) {
     let line_style = TextStyle {
         wrap: TextWrap::None,
         ..kit.style(TextRole::Body)
@@ -413,31 +408,19 @@ fn log_lines_view(
     }
     let selecting = selection.active();
     // Following means the last line is on screen. The user leaves it by an action: the wheel scrolling up over the log,
-    // or dragging its scrollbar. A view that is merely short of the bottom is a jump that fell behind the log growing
-    // (the engine clamps a jump to the size the log had a frame ago), so it jumps again instead of giving up.
+    // or dragging its scrollbar.
     let at_bottom = ui.scroll_metrics(id).is_none_or(|m| {
         m.content_size.y <= m.container_size.y + 1.0
             || (-m.offset.y) + m.container_size.y >= m.content_size.y - 2.0
     });
     let wheel_up = ui.hovered(id) && ui.engine().input().wheel_delta().y > 0.0;
     let user_left = wheel_up || kit.scrollbar_dragging(id);
-    selection.settle_frames = selection.settle_frames.saturating_sub(1);
-    let fell_behind = follow && engaged && !at_bottom && !user_left && selection.settle_frames == 0;
     let left_bottom = follow && engaged && user_left;
-    let mut pending_scroll = selection.pending_scroll;
-    let mut settle_frames = selection.settle_frames;
-    // Following the newest line would scroll the selection away, so it pauses while one exists.
-    if follow && !selecting && (lines.len() != last_count || pending_scroll || fell_behind) {
-        // Scroll offsets are negative when scrolled down; a huge value clamps to the end. The engine refuses while the
-        // log element has not been through a frame yet (a console just opened), so the jump is retried until it takes.
-        let jumped = ui.set_scroll_offset(id, Vec2::new(0.0, -1.0e9));
-        pending_scroll = !jumped;
-        settle_frames = 6;
-    }
-    selection.pending_scroll = pending_scroll;
-    selection.settle_frames = settle_frames;
+    // The engine keeps the log pinned to its end while it grows (and takes the jump again if the log outgrew it). Following
+    // the newest line would scroll the selection away, so it pauses while one exists.
+    ui.set_scroll_follow_end(id, follow && !selecting);
     kit.log_selections.insert(id.to_owned(), selection);
-    (lines.len(), left_bottom, at_bottom)
+    (left_bottom, at_bottom)
 }
 
 

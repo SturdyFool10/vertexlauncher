@@ -317,7 +317,7 @@ fn window_button(
         kit.palette.text
     };
     match icon {
-        Some((icon, degrees)) => icons::draw_turned(ui, icon, degrees, WINDOW_ICON_SIZE, color, kit.svg_supersample),
+        Some((icon, degrees)) => icons::draw_turned(ui, icon, degrees, WINDOW_ICON_SIZE, color),
         None => drop(
             ui.element(
                 &ElementDesc::new()

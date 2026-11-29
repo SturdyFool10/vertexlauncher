@@ -175,15 +175,21 @@ pub fn windows_tint_argb(config: &Config) -> u32 {
     (alpha << 24) | (config.windows_blur_tint_rgb() & 0x00ff_ffff)
 }
 
-/// The macOS visual-effect settings. The engine has no "light" or "dark" material, so those two are the window
-/// background material forced to the matching vibrant appearance.
+/// The macOS visual-effect settings. "Light" and "dark" are the engine's own presets (the window background material
+/// forced to the matching vibrant appearance).
 pub fn mac_visual_effect(config: &Config) -> sturdy::render::MacVisualEffect {
     use config::{MacosVisualEffectBlendingMode as Blend, MacosVisualEffectMaterial as Material, MacosVisualEffectState as State};
     use sturdy::render::{MacAppearance, MacBlendingMode, MacEffectState, MacMaterial, MacVisualEffect};
     let (material, appearance) = match config.macos_visual_effect_material() {
         Material::AppearanceBased => (MacMaterial::WindowBackground, MacAppearance::Inherit),
-        Material::Light => (MacMaterial::WindowBackground, MacAppearance::VibrantLight),
-        Material::Dark => (MacMaterial::WindowBackground, MacAppearance::VibrantDark),
+        Material::Light => {
+            let preset = MacVisualEffect::light();
+            (preset.material, preset.appearance)
+        }
+        Material::Dark => {
+            let preset = MacVisualEffect::dark();
+            (preset.material, preset.appearance)
+        }
         Material::Titlebar => (MacMaterial::Titlebar, MacAppearance::Inherit),
         Material::Selection => (MacMaterial::Selection, MacAppearance::Inherit),
         Material::Menu => (MacMaterial::Menu, MacAppearance::Inherit),

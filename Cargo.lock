@@ -875,7 +875,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1133,15 +1133,6 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
-]
-
-[[package]]
-name = "getopts"
-version = "0.2.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df"
-dependencies = [
- "unicode-width",
 ]
 
 [[package]]
@@ -2472,17 +2463,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c3a14896dfa883796f1cb410461aef38810ea05f2b2c33c5aded3649095fdad"
 dependencies = [
  "bitflags 2.11.1",
- "getopts",
  "memchr",
- "pulldown-cmark-escape",
  "unicase",
 ]
-
-[[package]]
-name = "pulldown-cmark-escape"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "pxfm"
@@ -2756,7 +2739,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3127,8 +3110,8 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "sturdy"
-version = "0.1.0"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0c676d95ec658120d5a171389b8d6c64d66eadeb#0c676d95ec658120d5a171389b8d6c64d66eadeb"
+version = "0.0.1-alpha"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -3143,8 +3126,8 @@ dependencies = [
 
 [[package]]
 name = "sturdy-macros"
-version = "0.1.0"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0c676d95ec658120d5a171389b8d6c64d66eadeb#0c676d95ec658120d5a171389b8d6c64d66eadeb"
+version = "0.0.1-alpha"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3153,21 +3136,21 @@ dependencies = [
 
 [[package]]
 name = "sturdy-net"
-version = "0.1.0"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0c676d95ec658120d5a171389b8d6c64d66eadeb#0c676d95ec658120d5a171389b8d6c64d66eadeb"
+version = "0.0.1-alpha"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
 
 [[package]]
 name = "sturdy-script"
-version = "0.1.0"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0c676d95ec658120d5a171389b8d6c64d66eadeb#0c676d95ec658120d5a171389b8d6c64d66eadeb"
+version = "0.0.1-alpha"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
 dependencies = [
  "sturdy-net",
 ]
 
 [[package]]
 name = "sturdy-sys"
-version = "0.1.0"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0c676d95ec658120d5a171389b8d6c64d66eadeb#0c676d95ec658120d5a171389b8d6c64d66eadeb"
+version = "0.0.1-alpha"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
 dependencies = [
  "cxx",
  "cxx-gen",
@@ -3250,7 +3233,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3870,7 +3853,6 @@ dependencies = [
  "managed_content",
  "modrinth",
  "objc",
- "pulldown-cmark",
  "raw-window-handle",
  "regex",
  "serde",
@@ -4142,7 +4124,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

@@ -4,10 +4,9 @@
 //! * colour: yes; a run with no colour of its own takes the surface's text colour (which is where `§r` lands);
 //! * bold and italic: the font's own face when it has one (a variable font's weight / slant axes, or an installed
 //!   family's bold / italic face; see `fonts::register_styled_faces`), decided per font when the fonts are set up. What
-//!   the font cannot make is dropped without fuss: bold falls back to the game's own trick (the run drawn a second time
-//!   one pixel to the right), italic to upright. The bundled Maple Mono is a static regular face, so with it italic is
-//!   upright and bold is the double-draw;
-//! * underline and strikethrough: a one pixel bar along the run's baseline or middle, in the run's colour;
+//!   the font cannot make, the engine synthesises (`TextStyle::synthetic_bold` / `synthetic_italic`), as the bundled
+//!   Maple Mono, a static regular face, needs for both;
+//! * underline and strikethrough: the engine's text decoration, in the run's colour;
 //! * obfuscated (`§k`): as the game does it, every letter except the space is swapped, on every frame, for a random
 //!   letter *of the same width*. Which letters have that width depends on the letter and the font: in the game's own
 //!   font an `i` can only become the few other narrow marks (and a letter whose width nothing else shares does not
@@ -20,10 +19,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use launcher_ui::mc_text::{Span, Style};
-use vertex_shell::sturdy::glam::{Vec2, Vec4};
-use vertex_shell::sturdy::ui::{
-    AttachPoint, ElementDesc, FloatTarget, Floating, Sizing, TextStyle, Ui,
-};
+use vertex_shell::sturdy::glam::Vec4;
+use vertex_shell::sturdy::ui::{TextDecoration, TextStyle, Ui};
 
 use super::fonts;
 use super::kit::{self, Kit};
@@ -137,40 +134,36 @@ fn scramble(ui: &Ui<'_>, style: &TextStyle, text: &str) -> String {
     })
 }
 
-/// The font a run is drawn with and whether the bold has to be faked. `font_id` is the role's regular font; the styled
-/// faces the font really has (`kit.styled_faces`) are used, and an attribute no face carries is left out.
-fn face_for(kit: &Kit, font_id: u16, style: &Style) -> (u16, bool) {
+/// The font a run is drawn with, whether the bold has to be faked and whether the italic does. `font_id` is the role's
+/// regular font; the styled faces the font really has (`kit.styled_faces`) are used, and what no face carries is
+/// synthesised by the engine (`TextStyle::synthetic_bold` / `synthetic_italic`).
+fn face_for(kit: &Kit, font_id: u16, style: &Style) -> (u16, bool, bool) {
     let Some(slot) = fonts::styled_slot(font_id) else {
-        return (font_id, style.bold);
+        return (font_id, style.bold, style.italic);
     };
     let have = kit.styled_faces[slot];
     let pick = |variant: usize| fonts::styled_face_id(slot, variant);
     match (style.bold, style.italic) {
-        (false, false) => (font_id, false),
+        (false, false) => (font_id, false, false),
         (true, false) => {
-            if have[0] { (pick(0), false) } else { (font_id, true) }
+            if have[0] { (pick(0), false, false) } else { (font_id, true, false) }
         }
         (false, true) => {
-            if have[1] { (pick(1), false) } else { (font_id, false) }
+            if have[1] { (pick(1), false, false) } else { (font_id, false, true) }
         }
         (true, true) => {
             if have[2] {
-                (pick(2), false)
+                (pick(2), false, false)
             } else if have[1] {
-                // Italic is the face; the bold is faked on top of it.
-                (pick(1), true)
+                // Italic is the face; the bold is synthesised on top of it.
+                (pick(1), true, false)
             } else if have[0] {
-                (pick(0), false)
+                (pick(0), false, true)
             } else {
-                (font_id, true)
+                (font_id, true, true)
             }
         }
     }
-}
-
-/// Whether `spans` change on their own (obfuscated runs), so the screen has to keep redrawing.
-pub fn animates(spans: &[Span]) -> bool {
-    spans.iter().any(|span| span.style.obfuscated)
 }
 
 /// `spans` cut so the line is no wider than `max_width` when drawn with `base`: the run that would run over is
@@ -194,65 +187,29 @@ pub fn fit(ui: &Ui<'_>, kit: &Kit, spans: &[Span], base: &TextStyle, max_width: 
     out
 }
 
-/// Draws `spans` one after another in the row that is open. `id` names the runs (each needs an id of its own for its
-/// decorations); `base` gives the font, size and, for runs with no colour, the colour.
-pub fn draw(ui: &mut Ui<'_>, kit: &Kit, id: &str, spans: &[Span], base: &TextStyle) {
-    for (index, span) in spans.iter().enumerate() {
-        let (font_id, fake_bold) = face_for(kit, base.font_id, &span.style);
-        let style = TextStyle { color: color_of(&span.style, base.color), font_id, ..*base };
-        let shown = if span.style.obfuscated {
+/// Draws `spans` one after another in the row that is open; `base` gives the font, size and, for runs with no colour,
+/// the colour. Bold and italic the font has no face for, underline and strikethrough are all the engine's own text styling.
+pub fn draw(ui: &mut Ui<'_>, kit: &Kit, _id: &str, spans: &[Span], base: &TextStyle) {
+    for span in spans {
+        let (font_id, synthetic_bold, synthetic_italic) = face_for(kit, base.font_id, &span.style);
+        let s = &span.style;
+        let style = TextStyle {
+            color: color_of(s, base.color),
+            font_id,
+            synthetic_bold,
+            synthetic_italic,
+            decoration: TextDecoration {
+                underline: s.underline,
+                line_through: s.strikethrough,
+                ..TextDecoration::default()
+            },
+            ..*base
+        };
+        let shown = if s.obfuscated {
             scramble(ui, &style, &span.text)
         } else {
             span.text.clone()
         };
-        let s = &span.style;
-        if !(fake_bold || s.underline || s.strikethrough) {
-            kit::label(ui, &shown, &style);
-            continue;
-        }
-        let run_id = format!("{id}::run::{index}");
-        let _run = ui.element(&ElementDesc::new().id(run_id.clone()).width(Sizing::Fit).height(Sizing::Fit));
         kit::label(ui, &shown, &style);
-        let float = |attach: AttachPoint, offset: Vec2| {
-            Some(Floating {
-                element_attach_point: attach,
-                parent_attach_point: attach,
-                offset,
-                z_index: kit::in_modal_layer(1),
-                capture_pointer: false,
-                ..Floating::new(FloatTarget::Parent)
-            })
-        };
-        if fake_bold {
-            let _bold = ui.element(
-                &ElementDesc::new()
-                    .id(format!("{run_id}::bold"))
-                    .width(Sizing::Fit)
-                    .height(Sizing::Fit)
-                    .floating(float(AttachPoint::LeftTop, Vec2::new(1.0, 0.0))),
-            );
-            kit::label(ui, &shown, &style);
-        }
-        let bar = |ui: &mut Ui<'_>, which: &str, attach: AttachPoint, y: f32| {
-            drop(ui.element(
-                &ElementDesc::new()
-                    .id(format!("{run_id}::{which}"))
-                    .width(Sizing::Percent(1.0))
-                    .height(Sizing::Fixed(1.0))
-                    .background(style.color)
-                    .floating(float(attach, Vec2::new(0.0, y))),
-            ));
-        };
-        if s.underline {
-            let drop_below = (f32::from(base.font_size) * 0.12).round();
-            bar(ui, "underline", AttachPoint::LeftBottom, -drop_below);
-        }
-        if s.strikethrough {
-            bar(ui, "strike", AttachPoint::LeftCenter, 0.0);
-        }
-    }
-    // The game picks new letters on every frame it draws, so while obfuscated text is on screen, the next frame is asked
-    // for as soon as this one is done.
-    if animates(spans) {
     }
 }

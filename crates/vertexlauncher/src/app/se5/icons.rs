@@ -86,10 +86,10 @@ fn svg_text(icon: Icon) -> Arc<[u8]> {
     )
 }
 
-/// Draws `icon` `size` pixels square in `color`. `supersample` renders it larger and scales it down, which is what
-/// the "Icon anti-aliasing" setting controls.
-pub fn draw(ui: &mut Ui<'_>, icon: Icon, size: f32, color: Vec4, supersample: u32) {
-    draw_turned(ui, icon, 0.0, size, color, supersample);
+/// Draws `icon` `size` pixels square in `color`. The "Icon anti-aliasing" setting is the engine's SVG raster scale
+/// (`Ui::set_svg_raster_scale`), which renders every icon larger and scales it down.
+pub fn draw(ui: &mut Ui<'_>, icon: Icon, size: f32, color: Vec4) {
+    draw_turned(ui, icon, 0.0, size, color);
 }
 
 /// Like [`draw`], rotated clockwise by `degrees`. The icon is its one original SVG; the rotation is the engine's
@@ -100,16 +100,12 @@ pub fn draw_turned(
     degrees: f32,
     size: f32,
     color: Vec4,
-    supersample: u32,
 ) {
     let slot = ElementDesc::new()
         .width(Sizing::Fixed(size))
         .height(Sizing::Fixed(size));
     let text = svg_text(icon);
-    // Rounded up to a multiple of 4: the engine block-compresses these textures, and WebGPU rejects a BC7 texture
-    // whose size is not a whole number of 4x4 blocks (Vulkan tolerates it), which left odd-sized icons invisible.
-    let target = ((size * supersample.max(1) as f32 / 4.0).ceil() * 4.0).max(4.0);
-    let Ok(texture) = ui.load_svg_data(icon.file(), &text, target) else {
+    let Ok(texture) = ui.load_svg_data(icon.file(), &text, size) else {
         drop(ui.element(&slot));
         return;
     };
