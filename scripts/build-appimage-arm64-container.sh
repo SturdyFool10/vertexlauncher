@@ -5,6 +5,17 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-docker.io/library/rust:1-bookworm}"
 WORK_ROOT="${REPO_ROOT}/.cache/appimage-arm64-container"
+CONTAINER_DIR="${REPO_ROOT}/containers"
+
+source "${REPO_ROOT}/scripts/lib/portable-linux-common.sh"
+
+# The aarch64 binary is cross built against the glibc of the linux-build image (the x86-64 glibc compatibility shim does not cover
+# aarch64), so it must be packaged and run under qemu with that same glibc; bookworm's is too old for it.
+PACKAGING_IMAGE="${PACKAGING_IMAGE:-$(ensure_podman_image \
+  linux-build \
+  x86_64 \
+  "${CONTAINER_DIR}/vertexlauncher-linux-build.Dockerfile" \
+  "${CONTAINER_DIR}")}"
 SOURCE_BINARY="${REPO_ROOT}/target/aarch64-unknown-linux-gnu/release/vertexlauncher"
 
 
@@ -70,7 +81,7 @@ mount_external_tool VERTEX_APPIMAGETOOL
 mount_external_tool VERTEX_LINUXDEPLOY_GTK_PLUGIN
 
 podman "${PODMAN_ARGS[@]}" \
-  "${CONTAINER_IMAGE}" \
+  "${PACKAGING_IMAGE}" \
   bash -lc '
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
@@ -80,7 +91,20 @@ podman "${PODMAN_ARGS[@]}" \
     mkdir -p "${HOME}" "${XDG_CACHE_HOME}" "${XDG_DATA_HOME}"
 
     echo "[appimage-arm64] installing packaging dependencies..."
-    apt-get update >/dev/null
+    # Ubuntu serves arm64 from ports.ubuntu.com; the stock sources only carry amd64 and answer 404 for the arm64 indexes.
+    for sources in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+      [[ -f "${sources}" ]] || continue
+      if [[ "${sources}" == *.sources ]]; then
+        sed -i "/^Types:/a Architectures: amd64" "${sources}"
+      else
+        sed -i "s/^deb /deb [arch=amd64] /" "${sources}"
+      fi
+    done
+    {
+      for suite in noble noble-updates noble-backports noble-security; do
+        echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports ${suite} main universe multiverse"
+      done
+    } > /etc/apt/sources.list.d/ubuntu-ports-arm64.list
     dpkg --add-architecture arm64
     apt-get update >/dev/null
     apt-get install -y --no-install-recommends \
@@ -96,7 +120,6 @@ podman "${PODMAN_ARGS[@]}" \
       libpango-1.0-0:arm64 \
       libatk1.0-0:arm64 \
       libcairo2:arm64 \
-      libsysprof-4:arm64 \
       libsoup-3.0-0:arm64 \
       libwebkit2gtk-4.1-0:arm64 \
       libjavascriptcoregtk-4.1-0:arm64 >/dev/null

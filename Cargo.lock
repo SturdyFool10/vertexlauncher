@@ -3111,7 +3111,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "sturdy"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=65e9798ee1c92daf8d934dd62d5861a44dbe1a26#65e9798ee1c92daf8d934dd62d5861a44dbe1a26"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -3127,7 +3127,7 @@ dependencies = [
 [[package]]
 name = "sturdy-macros"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=65e9798ee1c92daf8d934dd62d5861a44dbe1a26#65e9798ee1c92daf8d934dd62d5861a44dbe1a26"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3137,12 +3137,12 @@ dependencies = [
 [[package]]
 name = "sturdy-net"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=65e9798ee1c92daf8d934dd62d5861a44dbe1a26#65e9798ee1c92daf8d934dd62d5861a44dbe1a26"
 
 [[package]]
 name = "sturdy-script"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=65e9798ee1c92daf8d934dd62d5861a44dbe1a26#65e9798ee1c92daf8d934dd62d5861a44dbe1a26"
 dependencies = [
  "sturdy-net",
 ]
@@ -3150,7 +3150,7 @@ dependencies = [
 [[package]]
 name = "sturdy-sys"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=1fe62053db28c7707ead500f2e7342a07d3c6770#1fe62053db28c7707ead500f2e7342a07d3c6770"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=65e9798ee1c92daf8d934dd62d5861a44dbe1a26#65e9798ee1c92daf8d934dd62d5861a44dbe1a26"
 dependencies = [
  "cxx",
  "cxx-gen",

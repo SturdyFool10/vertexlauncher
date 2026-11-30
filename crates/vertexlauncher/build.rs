@@ -34,7 +34,9 @@ fn emit_self_contained_linux() {
     // 1. libgcc, statically.
     let compiler = cc::Build::new().get_compiler();
     let print_file = |name: &str| -> Option<PathBuf> {
-        let output = Command::new(compiler.path()).arg(format!("-print-file-name={name}")).output().ok()?;
+        // The compiler's own flags matter: a cross build passes `--target` / `--sysroot` through CFLAGS, and without them clang answers
+        // with the host's libgcc.
+        let output = Command::new(compiler.path()).args(compiler.args()).arg(format!("-print-file-name={name}")).output().ok()?;
         let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
         // `-print-file-name` echoes the bare name back when it finds nothing.
         path.is_absolute().then_some(path).filter(|path| path.is_file())

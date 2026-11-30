@@ -379,8 +379,8 @@ bundle_foreign_arch_libraries() {
   done
 
   if (( bundled_count == 0 )); then
-    echo "Failed to bundle any foreign-arch shared libraries for ${source_binary}." >&2
-    exit 1
+    # The self-contained build needs only the C library, which is never bundled, so an empty result is expected.
+    echo "[appimage] ${source_binary} needs no bundled shared libraries beyond the system C library."
   fi
 
   patchelf --set-rpath '$ORIGIN/../lib' "${appdir}/usr/bin/${PACKAGE}"
