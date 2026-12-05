@@ -47,7 +47,7 @@ regex = "1"
 vertex_shell.workspace = true
 vertex_theme.workspace = true
 # The binary forwards the engine's native link directives to Cargo so they reach the final link.
-sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "65e9798ee1c92daf8d934dd62d5861a44dbe1a26", features = ["prebuilt-deps", "bundled-openssl"] }
+sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "60a30d06d463580a6e2bc95e0b5123715ccc12ac", features = ["prebuilt-deps", "bundled-openssl"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = "0.6.2"
