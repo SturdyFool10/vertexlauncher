@@ -14,6 +14,7 @@ base64.workspace = true
 ureq.workspace = true
 tracing.workspace = true
 vertex_constants.workspace = true
+vertex_i18n.workspace = true
 zeroize = "1.8"
 rand = "=0.8.5"
 sha2 = "0.10"

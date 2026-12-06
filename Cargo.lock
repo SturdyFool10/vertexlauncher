@@ -221,6 +221,7 @@ dependencies = [
  "ureq",
  "url",
  "vertex_constants",
+ "vertex_i18n",
  "zeroize",
 ]
 

@@ -2036,9 +2036,13 @@ translators = []
 "Theme and launcher chrome settings." = ""
 # placeholders: {folder}
 "Themes are loaded from {folder}. Add or edit a theme file there and it appears here without restarting." = ""
+"This Microsoft account has been banned from Xbox services." = ""
+"This Microsoft account has no Xbox profile. Sign in once at minecraft.net or xbox.com to create one, then try again." = ""
 "This account is already running another instance." = ""
+"This account needs adult verification before it can use Xbox services." = ""
 "This computer's time zone" = ""
 "This instance is not tied to an updatable modpack yet." = ""
+"This is a child account. An adult must add it to a Microsoft Family (account.microsoft.com/family) before it can play Minecraft." = ""
 "This is a test notification." = ""
 "This is the name the game lists the world under; its folder keeps its name." = ""
 "This localhost page is not being used by Vertex Launcher." = ""
@@ -2281,6 +2285,7 @@ translators = []
 "Writing server build report..." = ""
 # placeholders: {name} {game_version} {loader} {count} {bundled_count} {config_count}
 "XZ-compressed {name} for Minecraft {game_version} ({loader}) with {count} downloadable items, {bundled_count} bundled mods, {config_count} config files." = ""
+"Xbox services are not available in this account's country or region." = ""
 "Yakut" = ""
 "Year, month, day (ISO 8601 order)" = ""
 "Yiddish" = ""

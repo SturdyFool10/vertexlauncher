@@ -4,6 +4,7 @@ use image::{DynamicImage, ImageFormat, RgbaImage, imageops};
 use serde::Deserialize;
 use serde_json::json;
 use tracing::{debug, warn};
+use vertex_i18n::tr;
 use zeroize::Zeroizing;
 
 use crate::constants::{
@@ -121,8 +122,13 @@ fn authenticate_with_xbox_live_rps(
     }
 }
 
-fn authorize_xsts(agent: &ureq::Agent, xbox_token: &str) -> Result<String, AuthError> {
-    let response = agent
+fn authorize_xsts(_agent: &ureq::Agent, xbox_token: &str) -> Result<String, AuthError> {
+    // XSTS explains a refusal in the body of its 401 (`XErr`), which the default agent would discard along with the response.
+    let permissive_agent = ureq::config::Config::builder()
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    let response = permissive_agent
         .post(XSTS_AUTH_URL)
         .header("Accept", "application/json")
         .send_json(json!({
@@ -132,15 +138,32 @@ fn authorize_xsts(agent: &ureq::Agent, xbox_token: &str) -> Result<String, AuthE
             },
             "RelyingParty": "rp://api.minecraftservices.com/",
             "TokenType": "JWT",
-        }));
+        }))
+        .map_err(map_http_error)?;
 
-    match response {
-        Ok(ok) => {
-            let parsed = ok.into_json::<XstsAuthResponse>()?;
-            Ok(parsed.token)
-        }
-        Err(err) => Err(map_http_error(err)),
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response.into_json::<XstsAuthResponse>()?.token);
     }
+    let body = response.into_string().unwrap_or_default();
+    let xerr = serde_json::from_str::<XstsErrorResponse>(&body).ok().and_then(|parsed| parsed.xerr);
+    warn!(target: "vertexlauncher/auth/minecraft", %status, xerr = ?xerr, "XSTS authorization refused");
+    match xerr.and_then(xsts_error_message) {
+        Some(message) => Err(AuthError::Http(message)),
+        None => Err(AuthError::Http(format!("HTTP status {}", status.as_u16()))),
+    }
+}
+
+/// What a user can do about an XSTS `XErr` refusal, for the codes that have a known remedy.
+fn xsts_error_message(code: u64) -> Option<String> {
+    Some(match code {
+        2148916233 => tr!("This Microsoft account has no Xbox profile. Sign in once at minecraft.net or xbox.com to create one, then try again.").into_owned(),
+        2148916235 => tr!("Xbox services are not available in this account's country or region.").into_owned(),
+        2148916236 | 2148916237 => tr!("This account needs adult verification before it can use Xbox services.").into_owned(),
+        2148916238 => tr!("This is a child account. An adult must add it to a Microsoft Family (account.microsoft.com/family) before it can play Minecraft.").into_owned(),
+        2148916227 => tr!("This Microsoft account has been banned from Xbox services.").into_owned(),
+        _ => return None,
+    })
 }
 
 fn authenticate_with_minecraft(
@@ -595,6 +618,12 @@ struct XboxUserAuthResult {
 struct XstsAuthResponse {
     #[serde(rename = "Token")]
     token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct XstsErrorResponse {
+    #[serde(rename = "XErr")]
+    xerr: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
