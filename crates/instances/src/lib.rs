@@ -42,6 +42,8 @@ pub struct InstanceRecord {
     pub java_override_runtime_major: Option<u8>,
     pub linux_set_opengl_driver: Option<bool>,
     pub linux_use_zink_driver: Option<bool>,
+    /// This instance's own sandbox settings; `None` uses the launcher's.
+    pub sandbox: Option<sandbox::SandboxSettings>,
     pub discord_rich_presence_mod_installed: bool,
     pub launch_count: u64,
     pub last_launched_at_ms: Option<u64>,
@@ -68,6 +70,7 @@ impl Default for InstanceRecord {
             java_override_runtime_major: None,
             linux_set_opengl_driver: None,
             linux_use_zink_driver: None,
+            sandbox: None,
             discord_rich_presence_mod_installed: false,
             launch_count: 0,
             last_launched_at_ms: None,
@@ -454,6 +457,7 @@ pub fn create_instance(
         java_override_runtime_major: None,
         linux_set_opengl_driver: None,
         linux_use_zink_driver: None,
+        sandbox: None,
         discord_rich_presence_mod_installed: false,
         launch_count: 0,
         last_launched_at_ms: None,
@@ -513,6 +517,7 @@ pub fn link_instance_root(
         java_override_runtime_major: None,
         linux_set_opengl_driver: None,
         linux_use_zink_driver: None,
+        sandbox: None,
         discord_rich_presence_mod_installed: false,
         launch_count: 0,
         last_launched_at_ms: None,
@@ -567,6 +572,19 @@ pub fn set_instance_versions(
 ///
 /// `max_memory_mib` accepts `None` (launcher default) or a positive integer in
 /// MiB. `cli_args` is trimmed and stored only when non-empty.
+/// Sets (or, with `None`, clears so the launcher's settings apply) an instance's own sandbox settings.
+pub fn set_instance_sandbox(
+    store: &mut InstanceStore,
+    id: &str,
+    sandbox: Option<sandbox::SandboxSettings>,
+) -> Result<(), InstanceError> {
+    let instance = store
+        .find_mut(id)
+        .ok_or_else(|| InstanceError::MissingInstance(id.to_owned()))?;
+    instance.sandbox = sandbox;
+    Ok(())
+}
+
 pub fn set_instance_settings(
     store: &mut InstanceStore,
     id: &str,

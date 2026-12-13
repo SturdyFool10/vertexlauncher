@@ -16,6 +16,7 @@ pub(super) fn runtime_overrides_fingerprint(state: &InstanceScreenState) -> Stri
             state.java_override_runtime_major,
             state.linux_set_opengl_driver,
             state.linux_use_zink_driver,
+            &state.sandbox_override,
             state.discord_rich_presence_mod_installed,
         )
     )
@@ -64,7 +65,9 @@ pub(super) fn save_runtime_overrides(
         linux_use_zink_driver,
         state.discord_rich_presence_mod_installed,
     )
-    .map_err(|err| err.to_string())
+    .map_err(|err| err.to_string())?;
+    instances::set_instance_sandbox(instances, instance_id, state.sandbox_override.clone())
+        .map_err(|err| err.to_string())
 }
 
 /// Saves runtime overrides once they have been idle for [`RUNTIME_OVERRIDES_AUTOSAVE_DELAY`]. Returns whether the

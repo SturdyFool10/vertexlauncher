@@ -1,0 +1,25 @@
+[package]
+name = "sandbox"
+version.workspace = true
+edition = "2024"
+
+# Confines the game process (and so every mod it loads): the policy says which files, devices and sockets it may use, and one
+# backend per operating system enforces it (Landlock on Linux, Seatbelt on macOS, an AppContainer on Windows).
+
+[dependencies]
+tracing.workspace = true
+serde.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

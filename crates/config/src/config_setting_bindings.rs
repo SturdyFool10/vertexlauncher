@@ -136,6 +136,7 @@ impl Config {
             java_25_jvm_path: _,
             curseforge_api_key: _,
             gamepad_calibrations: _,
+            sandbox: _,
         } = self;
 
         SettingBindingsMut {

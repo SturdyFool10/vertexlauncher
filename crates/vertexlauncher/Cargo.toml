@@ -19,6 +19,7 @@ content_resolver.workspace = true
 instance_sync.workspace = true
 instances.workspace = true
 installation.workspace = true
+sandbox.workspace = true
 launcher_runtime.workspace = true
 launcher_ui.workspace = true
 skin_gpu.workspace = true
@@ -42,12 +43,11 @@ vtmpack.workspace = true
 vertex_constants.workspace = true
 zip = { version = "8.6", default-features = false, features = ["deflate"] }
 discord-rich-presence = "1.1.0"
-gilrs.workspace = true
 regex = "1"
 vertex_shell.workspace = true
 vertex_theme.workspace = true
 # The binary forwards the engine's native link directives to Cargo so they reach the final link.
-sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "60a30d06d463580a6e2bc95e0b5123715ccc12ac", features = ["prebuilt-deps", "bundled-openssl"] }
+sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "ec89dc829f5069a5c60fc51e7e0ea372a9a74389", features = ["prebuilt-deps", "bundled-openssl"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = "0.6.2"

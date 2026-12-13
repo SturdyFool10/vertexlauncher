@@ -68,6 +68,8 @@ pub enum InstallationError {
     LaunchMainClassMissing { profile_id: String },
     #[error("Launch profile {profile_id} is missing required file: {}", .path.display())]
     LaunchFileMissing { profile_id: String, path: PathBuf },
+    #[error("The game cannot be sandboxed on this system: {reason}. Turn the sandbox off for this instance to run it anyway.")]
+    SandboxUnavailable { reason: String },
     #[error("Minecraft exited immediately (status: {status}). See launch log: {}", .log_path.display())]
     LaunchExitedImmediately { status: String, log_path: PathBuf },
     #[error("Minecraft for {instance_root} is already running (pid {pid})")]

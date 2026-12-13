@@ -44,6 +44,10 @@ translators = []
 # placeholders: {task_kind} {error}
 "A background task failed ({task_kind}): {error}" = ""
 "A bundle of graphics options. Changing individual options switches this to Custom." = ""
+# placeholders: {path}
+"A mod was blocked from changing {path}" = ""
+# placeholders: {path}
+"A mod was blocked from reading {path}" = ""
 "A multiplier on the launcher's interface brightness, applied on top of the UI paper white below (1.00 = unchanged). Lower it if the interface looks blown out. Default: 1.00." = ""
 "A ready-made date layout from around the world, or Custom to build your own from the settings below. Default: United States (mm/dd/yyyy)." = ""
 "A second line saying how long ago it was, or how far in the future if the clock was set ahead. Default: On." = ""
@@ -102,6 +106,10 @@ translators = []
 "Allow CurseForge project IDs" = ""
 "Allow Cursor Changes" = ""
 "Allow Server Listing" = ""
+# placeholders: {folder}
+"Allow reading and changing {folder}" = ""
+# placeholders: {folder}
+"Allow reading {folder}" = ""
 "Alpha Mask" = ""
 # placeholders: {installed}
 "Already installed in this instance\nCurrent: {installed}" = ""
@@ -174,7 +182,10 @@ translators = []
 "Bindless UI Textures" = ""
 "Biome Blend" = ""
 "Blends textures at a distance to reduce shimmering. 0 turns it off." = ""
+# placeholders: {path}
+"Blocked, and kept blocked on purpose (another program's private data): {path}" = ""
 "Blocks" = ""
+"Bluetooth and USB devices" = ""
 "Blur Protocol" = ""
 "Blur Tint Colour" = ""
 "Blur Tint Strength" = ""
@@ -221,6 +232,7 @@ translators = []
 "Calibration is incomplete or the captured values are inconsistent." = ""
 # placeholders: {name}
 "Calibration needed for {name}. Open the calibration modal to finish setup." = ""
+"Camera" = ""
 "Cancel" = ""
 "Cancel Import" = ""
 "Cancel Install" = ""
@@ -245,6 +257,7 @@ translators = []
 "Chat Width" = ""
 "Chat height while chat is closed." = ""
 "Chat height while you have chat open." = ""
+"Check for blocked access" = ""
 "Check for update" = ""
 "Checking CurseForge download restrictions..." = ""
 # placeholders: {runtime}
@@ -660,6 +673,7 @@ translators = []
 "Enable Skin Preview Motion Blur" = ""
 "Enable Streamer Mode" = ""
 "Enable anyway" = ""
+"Enable for this instance" = ""
 "Enable mod" = ""
 "Enabled Resource Packs" = ""
 "Enables keyboard shortcuts for quitting the game." = ""
@@ -706,6 +720,8 @@ translators = []
 "Exporting {name} to {output_path}..." = ""
 "Extra JVM arguments for every instance that does not set its own in its instance settings (for example: -XX:+UseZGC). An instance's own arguments replace these rather than adding to them. Applied the next time the instance launches. Default: empty (no extra arguments)." = ""
 "Extra Telemetry" = ""
+"Extra folders" = ""
+"Extra read-only folders" = ""
 "Extreme XZ compression" = ""
 "FOV Effects" = ""
 "FREQUENT" = ""
@@ -713,6 +729,7 @@ translators = []
 "FXAA + TAA (Temporal)" = ""
 "Fabric" = ""
 "Fabulous!" = ""
+"Failed" = ""
 # placeholders: {failures}
 "Failed to add local content: {failures}." = ""
 # placeholders: {err}
@@ -829,6 +846,8 @@ translators = []
 "Folder" = ""
 # placeholders: {root}
 "Folder: {root}" = ""
+"Folders besides the instance folder that mods may read and change, separated by semicolons: a shared schematics folder, for example. Only add folders you are sure about." = ""
+"Folders mods may read but not change, separated by semicolons: a shared schematics or resources folder, for example." = ""
 "Follow launcher default (currently: every instance)" = ""
 "Follow launcher default (currently: only where it already exists)" = ""
 "Follow output" = ""
@@ -872,6 +891,9 @@ translators = []
 "GUI Scale (0 = Auto)" = ""
 "Galician" = ""
 "Game Log Level" = ""
+"Game Sandbox" = ""
+"Game controllers" = ""
+"Game sandbox" = ""
 "Game settings" = ""
 # placeholders: {preview}
 "Game versions: {preview}" = ""
@@ -997,6 +1019,7 @@ translators = []
 # placeholders: {selected_path}
 "Identifying {selected_path} in the background..." = ""
 "Ido" = ""
+"If a mod does not work, it may have been blocked from a folder. Check the last run's logs for blocked access." = ""
 "Igbo" = ""
 "Images" = ""
 "Import" = ""
@@ -1135,6 +1158,7 @@ translators = []
 "Keep this group of game options identical across your instances." = ""
 "Keep this mod's options identical across your instances." = ""
 "Keeps textures sharp on surfaces seen at a steep angle. Higher values are sharper but cost performance." = ""
+"Keeps the game, and every mod in it, away from your files and other programs' data." = ""
 "Key Binds" = ""
 "Klingon" = ""
 "Korean" = ""
@@ -1191,7 +1215,13 @@ translators = []
 "Legal" = ""
 "Lets Ctrl+Shift+D open and close the layout inspector: a panel on the right of the launcher that lists every element with its id, size and settings, highlighting the one under the pointer. The interface is laid out narrower by the panel's width while it is open. For development. Default: Off." = ""
 "Lets friends see what you're playing." = ""
+"Lets mods record from your microphone, for voice chat mods." = ""
+"Lets mods use your camera." = ""
 "Lets the game change the mouse cursor's shape." = ""
+"Lets the game play sound." = ""
+"Lets the game reach your VR runtime (SteamVR, Monado) and its settings, for Vivecraft. Only the runtime's own folders are opened, not the rest of Steam." = ""
+"Lets the game read gamepads and joysticks (Controllify). Keyboards and mice are not included." = ""
+"Lets the game talk to Bluetooth and USB devices directly, which some VR headsets and controllers need." = ""
 "Lets you scroll lists and pages by clicking and dragging their contents. Turn off if dragging keeps scrolling when you meant to select text or drag something. The mouse wheel and scroll bars always work. Default: On." = ""
 "Lets you toggle the narrator with its keyboard shortcut." = ""
 "Lets your name appear in the player list shown by servers." = ""
@@ -1312,6 +1342,7 @@ translators = []
 "Metal" = ""
 "Mica" = ""
 "Mica Alt" = ""
+"Microphone" = ""
 # placeholders: {error}
 "Microsoft returned an authorization error: {error}." = ""
 "Microsoft returned to Vertex Launcher, but no authorization code was included." = ""
@@ -1372,6 +1403,7 @@ translators = []
 # placeholders: {project_id} {err}
 "Modrinth versions failed for {project_id}: {err}" = ""
 "Mods" = ""
+"Mods in this game can read and change everything your account can." = ""
 "Mongolian" = ""
 "Month Style" = ""
 "Month, day, year" = ""
@@ -1484,6 +1516,7 @@ translators = []
 # placeholders: {version}
 "Not declared for this version{version}" = ""
 "Nothing logged yet." = ""
+"Nothing was blocked in the last run." = ""
 "Notification Fade Out Easing" = ""
 "Notification Fade Out Time" = ""
 "Notification Time" = ""
@@ -1491,9 +1524,13 @@ translators = []
 "Number (11)" = ""
 "Occitan" = ""
 "Off" = ""
+"On" = ""
+"On Linux the sandbox needs kernel 5.13 or newer with Landlock enabled. When it is missing, the game does not start unless this is on." = ""
 "On Pause" = ""
+"On Windows, VR and Bluetooth/USB devices cannot be given to a sandboxed game, so this instance will run without the sandbox." = ""
 "On systems with both an integrated and a discrete GPU, the launcher window renders on the integrated one (lower power and heat) instead of the discrete one. This is the same as choosing the Low Power adapter profile below. It only affects the launcher, not Minecraft, and is ignored when a specific adapter is chosen.. Default: On." = ""
 "On the home screen" = ""
+"On, without network" = ""
 "On-stream safety and account security settings." = ""
 "One KEY=value per line. Blank lines and # comments are ignored. Values are not written to launch logs." = ""
 "Online & Misc" = ""
@@ -1558,6 +1595,7 @@ translators = []
 # placeholders: {parent}
 "Parent folder does not exist: {parent}" = ""
 "Particles" = ""
+"Passed" = ""
 # placeholders: {patch_file_name} {message}
 "Patch applied — {patch_file_name} — {message}" = ""
 # placeholders: {patch_file_name} {err}
@@ -1743,8 +1781,10 @@ translators = []
 # placeholders: {root}
 "Root Folder: {root}" = ""
 "Rotate With Minecart" = ""
+"Run without the sandbox when this system cannot sandbox" = ""
 "Runs Minecraft versions that need Java 8, 16 or 17 (1.20.4 and older) on Java 21 instead. Versions that need Java 21 or 25 are unchanged. Useful for a single modern runtime, but some old mods and loaders may not work on Java 21. Default: On." = ""
 "Runs the game in fullscreen instead of a window." = ""
+"Runs the game, and every mod in it, with access only to its own folder, your graphics and the devices below. Your browsers, Discord, password managers, SSH keys and the launcher's own accounts stay out of reach of mods. The game still has your Minecraft login and the network, so this limits what a mod can read, not what it can send." = ""
 "Runtime Overrides" = ""
 "Runtime and hardware information for this installation." = ""
 "Russian" = ""
@@ -1891,6 +1931,7 @@ translators = []
 "Skin" = ""
 "Skin Image" = ""
 "Skin Manager" = ""
+"Skin Preview" = ""
 "Skin Preview MSAA Samples" = ""
 "Skin Preview Motion Blur Amount" = ""
 "Skin Preview Motion Blur Samples" = ""
@@ -1905,6 +1946,8 @@ translators = []
 "Slim (Alex)" = ""
 "Slovak" = ""
 "Slovenian" = ""
+# placeholders: {ms}
+"Slowest frame  ({ms:.1} ms)" = ""
 "Small headings and stats" = ""
 "Smooth Lighting" = ""
 "Smooths the hard pixel edges between skin texels inside the skin shader, on top of the post anti-aliasing below. Off keeps crisp pixel-art edges. Default: Off." = ""
@@ -1991,6 +2034,7 @@ translators = []
 "Tertiary" = ""
 "Test Java" = ""
 "Test notification" = ""
+"Test the sandbox" = ""
 # placeholders: {path}
 "Testing {path}..." = ""
 "Testing..." = ""
@@ -2022,9 +2066,12 @@ translators = []
 "The least severe line shown in a game's console. Default: Info." = ""
 "The look of the title bar's minimize, maximize and restore buttons. Windows uses a dash, a window outline and overlapping squares; Linux uses a down arrow, an up arrow and a diamond. Default: the style of your operating system." = ""
 "The main font for launcher text. Each text style (headings, body, buttons) can override it in the font settings below. Default: Maple Mono NF (included)." = ""
+# placeholders: {names}
+"The mods in this instance look like they need: {names}. Without it they may not work. Only turn this on for mods you trust." = ""
 "The most frames per second the launcher window draws when the frame limiter is on (30–240). Lower saves more power. Default: 120." = ""
 "The most units the \"how long ago\" line shows, largest first: years, days, hours, minutes, seconds. Default: 5." = ""
 "The order the day, month and year come in. Default: Month, day, year." = ""
+"The sandbox test is not available on this system yet." = ""
 "The server did not share which players are online" = ""
 "The server is no longer in that instance." = ""
 "The signal sent to the display while HDR is on. HDR10 (PQ) suits most monitors; scRGB is Windows' native HDR format; HLG and Dolby Vision need display and platform support. Default: HDR10 (PQ)." = ""
@@ -2152,6 +2199,7 @@ translators = []
 "Use general emoji font" = ""
 "Use item stays active after one press instead of while held." = ""
 "Use pack's metadata" = ""
+"Use sandbox settings for this instance only" = ""
 "Use unsecured account storage?" = ""
 "Used by Minecraft 1.16.5 and older" = ""
 "Used by Minecraft 1.17 to 1.17.1" = ""
@@ -2202,6 +2250,7 @@ translators = []
 "View Bobbing" = ""
 "Vignette" = ""
 "Viossa" = ""
+"Virtual reality" = ""
 "Visual Effect Blending Mode" = ""
 "Visual Effect Emphasized" = ""
 "Visual Effect Material" = ""
@@ -2247,6 +2296,7 @@ translators = []
 "When disabled, launcher instance default memory is used." = ""
 "When enabled, Vertex clears its own Discord Rich Presence for this instance after launch so the mod inside Minecraft can take over." = ""
 "When enabled, this instance will use the selected configured global Java path." = ""
+"When off, this instance uses the sandbox settings from the launcher's Settings. Turn it on to give this instance's mods different access, such as a VR runtime." = ""
 "Where the attack cooldown meter is shown." = ""
 "Whether the accessibility setup screen still needs to be shown at first launch." = ""
 "Whether the macOS menu bar can appear while the game is fullscreen." = ""

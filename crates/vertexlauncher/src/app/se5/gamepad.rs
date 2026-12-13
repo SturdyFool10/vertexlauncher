@@ -87,6 +87,8 @@ pub fn frame(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         kit.begin_input_frame(ui, NavInput::default(), 0);
         return;
     };
+    // Controllers belong to the game while one runs: the launcher stops reading them until the last instance exits.
+    navigator.set_suspended(!installation::running_instance_roots().is_empty());
     let slider_focused = kit.focused_is_slider();
     let poll = navigator.poll(config.gamepad_calibrations(), *screen, slider_focused);
 

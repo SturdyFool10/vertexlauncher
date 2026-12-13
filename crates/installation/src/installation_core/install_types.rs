@@ -28,6 +28,8 @@ pub struct LaunchRequest {
     pub quick_play_multiplayer: Option<String>,
     pub linux_set_opengl_driver: bool,
     pub linux_use_zink_driver: bool,
+    /// What the game process may touch (see the `sandbox` crate).
+    pub sandbox: sandbox::SandboxSettings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

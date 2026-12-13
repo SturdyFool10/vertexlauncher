@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use tracing_subscriber::layer::{Context as LayerContext, Layer};
 
 use crate::app::tracing_setup::{
-    SharedLogWriter, current_date_time_parts, format_module_path, message_visitor::MessageVisitor,
+    SharedLogWriter, current_date_time_parts, message_visitor::MessageVisitor,
     should_omit_module_path, write_log_line,
 };
 
@@ -52,7 +52,7 @@ where
 
         let (date, time) = current_date_time_parts();
         let level = meta.level().as_str();
-        let module_path = format_module_path(meta.target(), meta.file());
+        let module_path = visitor.location(meta.target(), meta.file());
         let message = if visitor.message.is_empty() {
             visitor.fields
         } else if visitor.fields.is_empty() {
@@ -136,7 +136,7 @@ where
         event.record(&mut visitor);
         let (date, time) = current_date_time_parts();
         let level = meta.level().as_str();
-        let module_path = format_module_path(meta.target(), meta.file());
+        let module_path = visitor.location(meta.target(), meta.file());
         let message = if visitor.message.is_empty() {
             visitor.fields
         } else if visitor.fields.is_empty() {

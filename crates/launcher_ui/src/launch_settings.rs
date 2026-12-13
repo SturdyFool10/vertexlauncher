@@ -14,6 +14,8 @@ pub struct InstanceLaunchSettings {
     pub extra_env_vars: Option<String>,
     pub linux_set_opengl_driver: bool,
     pub linux_use_zink_driver: bool,
+    /// What the game may touch: the instance's own sandbox settings, or the launcher's.
+    pub sandbox: sandbox::SandboxSettings,
 }
 
 impl InstanceLaunchSettings {
@@ -36,6 +38,7 @@ impl InstanceLaunchSettings {
             extra_env_vars: instance.env_vars.as_deref().and_then(normalize_optional),
             linux_set_opengl_driver,
             linux_use_zink_driver,
+            sandbox: instance.sandbox.clone().unwrap_or_else(|| config.sandbox().clone()),
         }
     }
 }

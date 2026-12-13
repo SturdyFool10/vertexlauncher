@@ -31,6 +31,7 @@ pub(in super::super) fn request_runtime_prepare(
     download_speed_limit_bps: Option<u64>,
     linux_set_opengl_driver: bool,
     linux_use_zink_driver: bool,
+    sandbox: sandbox::SandboxSettings,
     max_memory_mib: u128,
     extra_jvm_args: Option<String>,
     extra_env_vars: Option<String>,
@@ -83,6 +84,7 @@ pub(in super::super) fn request_runtime_prepare(
     let xuid_for_task = xuid;
     let user_type_for_task = user_type;
     let launch_account_name_for_task = launch_account_name;
+    let sandbox_for_task = sandbox;
     let tab_user_key = player_uuid_for_task
         .as_deref()
         .or(launch_account_name_for_task.as_deref())
@@ -288,6 +290,7 @@ pub(in super::super) fn request_runtime_prepare(
                         quick_play_multiplayer: None,
                         linux_set_opengl_driver,
                         linux_use_zink_driver,
+                        sandbox: sandbox_for_task.clone(),
                     };
                     tracing::info!(
                         target: "vertexlauncher/instance_runtime",

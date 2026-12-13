@@ -13,7 +13,7 @@ use sturdy::assets::{
 };
 use sturdy::camera::Camera;
 use sturdy::glam::{Mat4, UVec2, Vec3, Vec4};
-use sturdy::render::{OffscreenTargetDesc, OffscreenTargetHandle, PostProcessAntiAliasing, RenderGraphSettings, ToneMappingOperator};
+use sturdy::render::{GraphStage, OffscreenTargetDesc, OffscreenTargetHandle, PostProcessAntiAliasing, RenderGraphSettings, ToneMappingOperator};
 use sturdy::scene::{ModelRenderer, WorldTransform};
 use sturdy::{Engine, Entity, FrameDescription, SceneLighting};
 
@@ -188,7 +188,9 @@ impl PreviewRenderer {
         (raw != 0).then(|| (RendererTextureHandle::from_raw(raw), size))
     }
 
-    /// Draws `request` into the target. Returns `true` when the renderer is missing geometry the frame did not carry
+    /// Queues `request` to be drawn into the target as part of the window's next frame (the engine's render graph), not as a separate
+    /// synchronous frame ahead of it, so a large preview does not stall the UI thread. The picture is one frame behind what was sent.
+    /// Returns `true` when the renderer is missing geometry the frame did not carry
     /// (it was created after the geometry was last sent): ask the session for everything again.
     pub fn render(&mut self, engine: &mut Engine<'_>, request: &RenderRequest<'_>) -> Result<bool, sturdy::Error> {
         let size = UVec2::new(request.size.x.max(16), request.size.y.max(16));
@@ -213,7 +215,7 @@ impl PreviewRenderer {
             return Ok(missing);
         };
         let view = frame_description(request, size, self.layer);
-        engine.render_offscreen_view(target, &view)?;
+        engine.queue_offscreen_view(target, &view)?;
         Ok(missing)
     }
 
@@ -652,6 +654,13 @@ fn frame_description(request: &RenderRequest<'_>, size: UVec2, layer: u32) -> Fr
         .label("skin preview")
         .lighting(SceneLighting::default().ambient_radiance(Vec3::ZERO).exposure(1.0))
         .render_graph(graph)
+        .stages(preview_stages())
+}
+
+/// The preview's own chain: scene, edge filter, tone mapping. The standard chain also carries bloom and the debug
+/// overlay, which the preview never uses (bloom is off), so they are not run for it.
+fn preview_stages() -> Vec<GraphStage> {
+    vec![GraphStage::DeferredScene, GraphStage::AntiAliasing, GraphStage::ToneMapping]
 }
 
 fn apply_anti_aliasing(graph: &mut RenderGraphSettings, settings: RenderSettings) {

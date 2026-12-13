@@ -623,6 +623,9 @@ impl AppState {
             );
         }
         let root = self.installations_root();
+        for process in &finished {
+            self.report_sandbox_blocks(root.as_path(), process);
+        }
         for process in finished {
             if process.exit_code != Some(1) {
                 continue;
@@ -639,6 +642,31 @@ impl AppState {
                 None => notification::error!(format!("instance/crash/{}", process.pid), "An instance crashed with exit code 1: {instance_root}", instance_root = process.instance_root),
             }
         }
+    }
+
+    /// When an instance's game ends, reads its logs for what the sandbox refused and says so in the console: what the instance
+    /// tried, and which setting would allow it. Done off the UI thread (the logs can be large).
+    fn report_sandbox_blocks(&self, root: &std::path::Path, process: &installation::FinishedInstanceProcess) {
+        let Some(instance) = self.instances.instances.iter().find(|instance| {
+            normalize_path_key(instance_root_path(root, instance).as_path()) == process.instance_root
+        }) else {
+            return;
+        };
+        let settings = instance.sandbox.clone().unwrap_or_else(|| self.config.sandbox().clone());
+        if !settings.mode.enabled() {
+            return;
+        }
+        let name = instance.name.clone();
+        let instance_root = instance_root_path(root, instance);
+        launcher_runtime::spawn_blocking_detached(move || {
+            // A crash report older than a few minutes belongs to an earlier run.
+            let scan = sandbox::scan_instance(&instance_root, Some(std::time::Duration::from_secs(300)));
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
+            let blocked = sandbox::explain(&scan.denials, scan.network_refused, &settings, home.as_deref());
+            for line in sandbox::report_lines(&name, &blocked) {
+                tracing::warn!(target: "vertexlauncher/sandbox", "{line}");
+            }
+        });
     }
 
     /// Saves and applies config changes, saves instance-store changes, and keeps selection valid.

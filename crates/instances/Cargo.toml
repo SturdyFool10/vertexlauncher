@@ -7,6 +7,7 @@ edition = "2024"
 logged_fs.workspace = true
 app_paths.workspace = true
 serde.workspace = true
+sandbox.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

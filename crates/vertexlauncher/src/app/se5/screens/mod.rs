@@ -13,6 +13,7 @@ pub mod instance_dialogs;
 pub mod legal;
 pub mod library;
 pub mod pending;
+pub mod sandbox_ui;
 pub mod screenshots;
 pub mod settings;
 pub mod skins;

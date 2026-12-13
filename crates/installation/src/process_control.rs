@@ -1,7 +1,7 @@
 use super::*;
 
 struct RunningInstanceProcess {
-    child: Child,
+    child: sandbox::GameProcess,
     account_key: Option<String>,
 }
 
@@ -196,11 +196,9 @@ pub fn launch_instance(request: &LaunchRequest) -> Result<LaunchResult, Installa
     let mut command_log = launch_log_file.try_clone()?;
 
     let mut command = Command::new(java);
-    command
-        .current_dir(instance_root.as_path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(launch_log_file))
-        .stderr(Stdio::from(stderr_log));
+    // The log files are attached after the sandbox is applied: a backend may have to build a new command around this one, and a
+    // command's standard streams cannot be copied from one to another.
+    command.current_dir(instance_root.as_path());
     for (key, value) in packaged_environment_restorations(|key| std::env::var(key).ok()) {
         match value {
             Some(value) => command.env(key, value),
@@ -218,6 +216,15 @@ pub fn launch_instance(request: &LaunchRequest) -> Result<LaunchResult, Installa
         request.extra_env_vars.as_deref(),
         &mut command_log,
     );
+
+    // The sandbox: what the game may touch is decided here, from the instance's folders and the capabilities it was given. Its
+    // environment (caches and temporary files inside the instance) is set on the command; its Java arguments go first.
+    let sandbox_policy = sandbox_policy_for_launch(request, instance_root.as_path(), java);
+    if let Some(policy) = &sandbox_policy {
+        for arg in &policy.jvm_args {
+            command.arg(arg);
+        }
+    }
 
     command.arg(format!("-Xmx{}M", request.max_memory_mib.max(512)));
     let user_jvm_args = parse_user_args(request.extra_jvm_args.as_deref());
@@ -271,7 +278,63 @@ pub fn launch_instance(request: &LaunchRequest) -> Result<LaunchResult, Installa
         command_args.join(" ")
     );
 
-    let mut child = spawn_command_child(&mut command, &java_resolution)?;
+    // Windows starts a sandboxed game itself (in a container); elsewhere the command is confined in place and started as usual.
+    #[cfg(windows)]
+    let mut container_policy = None;
+    if let Some(policy) = &sandbox_policy {
+        #[cfg(windows)]
+        let confined: Result<sandbox::Confinement, String> = match sandbox::support() {
+            sandbox::Support::Available => {
+                container_policy = Some(policy);
+                Ok(sandbox::Confinement::default())
+            }
+            sandbox::Support::Unavailable(reason) => Err(reason),
+        };
+        #[cfg(not(windows))]
+        let confined = sandbox::confine(&mut command, policy);
+        match confined {
+            Ok(confinement) => {
+                let _ = writeln!(command_log, "[vertexlauncher] Sandbox: on ({} read, {} read-write grants)", policy.read.len(), policy.read_write.len());
+                for warning in confinement.warnings {
+                    let _ = writeln!(command_log, "[vertexlauncher] Sandbox warning: {warning}");
+                    tracing::warn!(target: "vertexlauncher/installation/sandbox", "{warning}");
+                }
+            }
+            Err(reason) if request.sandbox.allow_unsandboxed_fallback => {
+                let _ = writeln!(command_log, "[vertexlauncher] Sandbox: unavailable ({reason}); running without, as allowed");
+                tracing::warn!(target: "vertexlauncher/installation/sandbox", "Sandbox unavailable ({reason}); running without it.");
+            }
+            Err(reason) => return Err(InstallationError::SandboxUnavailable { reason }),
+        }
+    } else {
+        let _ = writeln!(command_log, "[vertexlauncher] Sandbox: off");
+    }
+
+    #[cfg(windows)]
+    let container_log = launch_log_file.try_clone()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(launch_log_file))
+        .stderr(Stdio::from(stderr_log));
+    #[cfg(windows)]
+    let mut child: sandbox::GameProcess = match container_policy {
+        Some(policy) => match sandbox::spawn_in_container(&command, policy, &container_log) {
+            Ok((child, confinement)) => {
+                for warning in confinement.warnings {
+                    let _ = writeln!(command_log, "[vertexlauncher] Sandbox warning: {warning}");
+                }
+                child
+            }
+            Err(reason) if request.sandbox.allow_unsandboxed_fallback => {
+                let _ = writeln!(command_log, "[vertexlauncher] Sandbox: could not start in the container ({reason}); running without, as allowed");
+                spawn_command_child(&mut command, &java_resolution)?.into()
+            }
+            Err(reason) => return Err(InstallationError::SandboxUnavailable { reason }),
+        },
+        None => spawn_command_child(&mut command, &java_resolution)?.into(),
+    };
+    #[cfg(not(windows))]
+    let mut child: sandbox::GameProcess = spawn_command_child(&mut command, &java_resolution)?.into();
     thread::sleep(Duration::from_millis(1200));
     if let Some(status) = child.try_wait()? {
         return Err(InstallationError::LaunchExitedImmediately {
@@ -297,6 +360,38 @@ pub fn launch_instance(request: &LaunchRequest) -> Result<LaunchResult, Installa
         profile_id,
         launch_log_path,
     })
+}
+
+/// The sandbox policy for this launch, or `None` when the sandbox is off (for the instance, or for everything through the
+/// `VERTEX_SANDBOX=off` environment variable, an escape hatch for testing).
+fn sandbox_policy_for_launch(
+    request: &LaunchRequest,
+    instance_root: &Path,
+    java: &str,
+) -> Option<sandbox::SandboxPolicy> {
+    if !request.sandbox.mode.enabled() || std::env::var("VERTEX_SANDBOX").is_ok_and(|value| value == "off") {
+        return None;
+    }
+    let host = sandbox::HostLayout::detect();
+    let mut extra_read_write = vec![app_paths::synced_worlds_root()];
+    extra_read_write.extend(request.sandbox.extra_folders.iter().cloned());
+    let policy = sandbox::policy::build(&sandbox::PolicyInputs {
+        mode: request.sandbox.mode,
+        instance_root,
+        java_executable: Path::new(java),
+        // The managed Java runtimes live in the launcher's cache.
+        extra_read: {
+            let mut read = vec![app_paths::cache_root().join("java")];
+            read.extend(request.sandbox.extra_read_folders.iter().cloned());
+            read
+        },
+        extra_read_write,
+        capabilities: request.sandbox.capabilities.clone(),
+        host: &host,
+    });
+    // Folders the policy lets the game write that must exist for the grants to apply.
+    let _ = std::fs::create_dir_all(sandbox::policy::scratch_dir(instance_root).join("tmp"));
+    Some(policy)
 }
 
 /// Variables the AppImage's `AppRun` points at its own bundled GTK/WebKit libraries. The game is
@@ -700,4 +795,48 @@ fn normalize_account_key(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| value.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use super::*;
+
+    fn request(sandbox: sandbox::SandboxSettings) -> LaunchRequest {
+        LaunchRequest {
+            instance_root: PathBuf::from("/data/instances/one"),
+            game_version: "1.21".to_owned(),
+            modloader: "fabric".to_owned(),
+            modloader_version: None,
+            account_key: None,
+            java_executable: None,
+            max_memory_mib: 2048,
+            extra_jvm_args: None,
+            extra_env_vars: None,
+            player_name: None,
+            player_uuid: None,
+            auth_access_token: None,
+            auth_xuid: None,
+            auth_user_type: None,
+            quick_play_singleplayer: None,
+            quick_play_multiplayer: None,
+            linux_set_opengl_driver: false,
+            linux_use_zink_driver: false,
+            sandbox,
+        }
+    }
+
+    #[test]
+    fn a_sandboxed_launch_gets_a_policy_for_its_instance_and_an_off_launch_gets_none() {
+        let dir = std::env::temp_dir().join(format!("vertex-sandbox-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let on = request(sandbox::SandboxSettings::default());
+        let policy = sandbox_policy_for_launch(&on, &dir, "java").expect("sandboxed by default");
+        assert!(policy.read_write.contains(&dir));
+        assert!(policy.read_write.contains(&app_paths::synced_worlds_root()));
+        assert!(policy.jvm_args.iter().any(|arg| arg.starts_with("-Djava.io.tmpdir=")));
+
+        let off = request(sandbox::SandboxSettings { mode: sandbox::SandboxMode::Off, ..Default::default() });
+        assert!(sandbox_policy_for_launch(&off, &dir, "java").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

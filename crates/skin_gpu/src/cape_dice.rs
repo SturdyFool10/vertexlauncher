@@ -105,7 +105,8 @@ impl CapeDice {
         }
 
         if self.drawn != Some(key) || self.settle > 0 {
-            engine.render_offscreen_view(target, &frame_description())?;
+            // Queued into the window's own frame, not a separate frame ahead of it: the picture shows one frame late.
+            engine.queue_offscreen_view(target, &frame_description())?;
             self.drawn = Some(key);
             self.settle = self.settle.saturating_sub(1);
         }

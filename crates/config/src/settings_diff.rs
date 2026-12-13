@@ -191,6 +191,8 @@ impl Config {
             java_21_jvm_path,
             java_25_jvm_path,
             gamepad_calibrations,
+            // Read when a game starts; nothing running changes when it does.
+            sandbox: _,
         } = self;
 
         let mut diff = SettingsDiff::default();

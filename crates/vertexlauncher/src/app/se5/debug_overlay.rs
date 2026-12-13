@@ -27,6 +27,8 @@ const BAR_WIDTH: f32 = 150.0;
 const BAR_HEIGHT: f32 = 8.0;
 /// The most rows shown per list; the rest are summed into one "more" row.
 const MAX_ROWS: usize = 14;
+/// Rows per list in the worst-frame breakdown: its point is the few passes that made the frame slow.
+const WORST_ROWS: usize = 6;
 /// The frame graph's pass lists are re-read at this interval so the numbers stay legible.
 const TIMINGS_REFRESH_SECONDS: f32 = 0.1;
 
@@ -37,6 +39,19 @@ pub struct DebugOverlay {
     window_id: Option<u64>,
     timings: FrameTimings,
     since_timings: f32,
+    /// The slowest frame still inside the history and the engine's pass timings read for it, so a hitch can be looked at
+    /// after it has gone by.
+    worst: Option<WorstFrame>,
+    /// The previous frame's time: the engine's timings trail what is on screen by a frame, so they are read for the
+    /// slower of the last two frames.
+    previous_ms: f32,
+}
+
+struct WorstFrame {
+    ms: f32,
+    /// Frames since it was recorded; it is dropped once it leaves the history.
+    age: usize,
+    timings: FrameTimings,
 }
 
 impl DebugOverlay {
@@ -78,23 +93,35 @@ impl DebugOverlay {
         }
         if graph {
             self.graph_card(ui, kit);
+            self.worst_card(ui, kit);
         }
     }
 
     fn refresh_timings(&mut self, ui: &mut Ui<'_>, delta_seconds: f32) {
-        self.since_timings += delta_seconds;
-        if self.since_timings < TIMINGS_REFRESH_SECONDS && self.timings.has_data {
-            return;
-        }
-        self.since_timings = 0.0;
+        // Read every frame (not only when the lists refresh) so the slowest frame's breakdown is not missed.
         let mut engine = ui.engine();
         let diagnostics = engine.diagnostics();
         if self.window_id.is_none() {
             self.window_id = diagnostics.primary_window().map(|window| window.window_id);
         }
-        if let Some(window_id) = self.window_id {
-            self.timings = diagnostics.frame_timings(window_id);
+        let Some(window_id) = self.window_id else {
+            return;
+        };
+        let current = diagnostics.frame_timings(window_id);
+        let ms = (delta_seconds * 1000.0).max(self.previous_ms);
+        self.previous_ms = delta_seconds * 1000.0;
+        if let Some(worst) = &mut self.worst {
+            worst.age += 1;
         }
+        if current.has_data && self.worst.as_ref().is_none_or(|worst| ms >= worst.ms || worst.age >= HISTORY) {
+            self.worst = Some(WorstFrame { ms, age: 0, timings: current.clone() });
+        }
+        self.since_timings += delta_seconds;
+        if self.since_timings < TIMINGS_REFRESH_SECONDS && self.timings.has_data {
+            return;
+        }
+        self.since_timings = 0.0;
+        self.timings = current;
     }
 
     /// Frames per second over the history, the latest frame time, and the slowest frame in the history.
@@ -143,9 +170,21 @@ impl DebugOverlay {
             kit.text(ui, TextRole::Muted, &tr!("Waiting for the engine's first timings..."));
             return;
         }
-        pass_list(ui, kit, &tr!("GPU passes"), &self.timings.gpu_passes, &tr!("No GPU timings: this device has no timestamp queries."));
-        pass_list(ui, kit, &tr!("CPU passes"), &self.timings.cpu_passes, &tr!("No CPU pass timings."));
-        pass_list(ui, kit, &tr!("CPU stages"), &self.timings.cpu_stages, &tr!("No CPU stage timings."));
+        pass_list(ui, kit, &tr!("GPU passes"), &self.timings.gpu_passes, &tr!("No GPU timings: this device has no timestamp queries."), MAX_ROWS);
+        pass_list(ui, kit, &tr!("CPU passes"), &self.timings.cpu_passes, &tr!("No CPU pass timings."), MAX_ROWS);
+        pass_list(ui, kit, &tr!("CPU stages"), &self.timings.cpu_stages, &tr!("No CPU stage timings."), MAX_ROWS);
+    }
+
+    /// The pass breakdown of the slowest frame in the history, kept while the live lists move on.
+    fn worst_card(&self, ui: &mut Ui<'_>, kit: &Kit) {
+        let Some(worst) = &self.worst else {
+            return;
+        };
+        let _card = Self::card(ui, kit, "debug-overlay::worst");
+        kit.text(ui, TextRole::Body, &tr!("Slowest frame  ({ms:.1} ms)", ms = worst.ms));
+        pass_list(ui, kit, &tr!("GPU passes"), &worst.timings.gpu_passes, &tr!("No GPU timings: this device has no timestamp queries."), WORST_ROWS);
+        pass_list(ui, kit, &tr!("CPU passes"), &worst.timings.cpu_passes, &tr!("No CPU pass timings."), WORST_ROWS);
+        pass_list(ui, kit, &tr!("CPU stages"), &worst.timings.cpu_stages, &tr!("No CPU stage timings."), WORST_ROWS);
     }
 
     /// One bar per recent frame, tall for slow ones, over a line at the 60 Hz budget.
@@ -200,19 +239,22 @@ impl DebugOverlay {
 }
 
 /// A titled list of passes with a bar each, scaled so the 60 Hz budget is a full bar (longer passes overflow to full).
-fn pass_list(ui: &mut Ui<'_>, kit: &Kit, title: &str, passes: &[(String, f64)], empty: &str) {
+fn pass_list(ui: &mut Ui<'_>, kit: &Kit, title: &str, passes: &[(String, f64)], empty: &str, max_rows: usize) {
     let total: f64 = passes.iter().map(|(_, ms)| ms).sum();
     kit.text(ui, TextRole::Muted, &if passes.is_empty() { title.to_owned() } else { tr!("{title}  ({total:.2} ms)", title = title, total = total).into_owned() });
     if passes.is_empty() {
         kit.text(ui, TextRole::Muted, empty);
         return;
     }
-    for (name, ms) in passes.iter().take(MAX_ROWS) {
+    // Slowest first, so the passes that cost the most are on top and the "more" row holds only the cheapest.
+    let mut sorted: Vec<&(String, f64)> = passes.iter().collect();
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (name, ms) in sorted.iter().take(max_rows).copied() {
         row(ui, kit, name, *ms);
     }
-    if passes.len() > MAX_ROWS {
-        let rest: f64 = passes[MAX_ROWS..].iter().map(|(_, ms)| ms).sum();
-        row(ui, kit, &tr!("{count} more", count = passes.len() - MAX_ROWS), rest);
+    if sorted.len() > max_rows {
+        let rest: f64 = sorted[max_rows..].iter().map(|(_, ms)| ms).sum();
+        row(ui, kit, &tr!("{count} more", count = passes.len() - max_rows), rest);
     }
 }
 

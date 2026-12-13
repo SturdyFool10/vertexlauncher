@@ -12,6 +12,7 @@ thiserror.workspace = true
 tracing.workspace = true
 ureq.workspace = true
 launcher_runtime.workspace = true
+sandbox.workspace = true
 vertex_constants.workspace = true
 flate2 = "1.1"
 sha2 = "0.10"

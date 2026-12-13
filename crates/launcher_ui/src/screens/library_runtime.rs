@@ -119,6 +119,7 @@ pub fn request_runtime_launch(
         extra_env_vars,
         linux_set_opengl_driver,
         linux_use_zink_driver,
+        sandbox,
     } = InstanceLaunchSettings::resolve(config, instance);
     let instance_root_display = display_user_path(instance_root.as_path());
     let tab_user_key = player_uuid
@@ -289,6 +290,7 @@ pub fn request_runtime_launch(
                     quick_play_multiplayer: quick_play_multiplayer.clone(),
                     linux_set_opengl_driver,
                     linux_use_zink_driver,
+                    sandbox: sandbox.clone(),
                 };
                 let launch =
                     tokio_runtime::spawn_blocking(move || launch_instance(&launch_request))

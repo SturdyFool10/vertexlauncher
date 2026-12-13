@@ -102,6 +102,7 @@ pub(super) fn handle_reinstall_click(
                     config.parsed_download_speed_limit_bps(),
                     linux_set_opengl_driver,
                     linux_use_zink_driver,
+                    crate::launch_settings::InstanceLaunchSettings::resolve(config, &saved_instance).sandbox,
                     config.default_instance_max_memory_mib(),
                     None,
                     None,

@@ -123,6 +123,20 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
     section(
         ui,
         kit,
+        "sandbox",
+        &tr!("Game Sandbox"),
+        &tr!("Keeps the game, and every mod in it, away from your files and other programs' data."),
+        |ui, kit| {
+            let mut settings = state.config.sandbox().clone();
+            if super::sandbox_ui::editor(ui, kit, "settings::sandbox", &mut settings) {
+                state.config.set_sandbox(settings.clone());
+            }
+            super::sandbox_ui::self_test_panel(ui, kit, "settings::sandbox", &settings);
+        },
+    );
+    section(
+        ui,
+        kit,
         "privacy",
         &tr!("Privacy"),
         &tr!("On-stream safety and account security settings."),
@@ -664,22 +678,29 @@ fn section_aliases(id: &str) -> Vec<String> {
 fn graphics_keywords() -> Vec<String> {
     use vertex_i18n::t;
     vec![
+        t(config::DropdownSettingId::GraphicsAdapterPreferenceType.spec().label).into_owned(),
+        t(config::DropdownSettingId::GraphicsAdapterPreference.spec().label).into_owned(),
+        t(config::DropdownSettingId::GraphicsApiPreference.spec().label).into_owned(),
+        t(ToggleSettingId::FrameLimiterEnabled.spec().label).into_owned(),
+        t(IntSettingId::FrameLimitFps.spec().label).into_owned(),
+        tr!("SVG Anti-Aliasing").into_owned(),
+        tr!("Bindless UI Textures").into_owned(),
+    ]
+}
+
+/// The names of the settings in the Skin Preview group.
+fn skin_preview_keywords() -> Vec<String> {
+    use vertex_i18n::t;
+    vec![
         t(IntSettingId::SkinPreviewMsaaSamples.spec().label).into_owned(),
         t(ToggleSettingId::SkinPreviewFreshFormatEnabled.spec().label).into_owned(),
         t(ToggleSettingId::SkinPreview3dLayersEnabled.spec().label).into_owned(),
         t(FloatSettingId::SkinPreviewMotionBlurAmount.spec().label).into_owned(),
         t(FloatSettingId::SkinPreviewMotionBlurShutterFrames.spec().label).into_owned(),
         t(IntSettingId::SkinPreviewMotionBlurSampleCount.spec().label).into_owned(),
-        t(config::DropdownSettingId::GraphicsAdapterPreferenceType.spec().label).into_owned(),
-        t(config::DropdownSettingId::GraphicsAdapterPreference.spec().label).into_owned(),
-        t(config::DropdownSettingId::GraphicsApiPreference.spec().label).into_owned(),
-        t(ToggleSettingId::FrameLimiterEnabled.spec().label).into_owned(),
-        t(IntSettingId::FrameLimitFps.spec().label).into_owned(),
         tr!("Skin Preview Texel Edge AA").into_owned(),
         tr!("Skin Preview Post Anti-Aliasing").into_owned(),
-        tr!("SVG Anti-Aliasing").into_owned(),
         tr!("Enable Skin Preview Motion Blur").into_owned(),
-        tr!("Bindless UI Textures").into_owned(),
     ]
 }
 
@@ -757,6 +778,7 @@ fn section_keywords(id: &str) -> Vec<String> {
         ],
         "graphics" => {
             let mut all = graphics_keywords();
+            all.extend(skin_preview_keywords());
             all.extend(hdr_keywords());
             all.extend(download_keywords());
             all
@@ -1423,7 +1445,7 @@ fn script_index(current: Option<&str>, names: &[&str]) -> usize {
 // -- Graphics -------------------------------------------------------------------------------------------------------
 
 fn graphics(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
-    group(ui, kit, "settings::graphics-general", &tr!("Graphics"), &graphics_keywords(), |ui, kit| {
+    group(ui, kit, "settings::graphics-general", &tr!("Graphics"), &[graphics_keywords(), skin_preview_keywords()].concat(), |ui, kit| {
         graphics_general(ui, kit, state)
     });
     group(ui, kit, "settings::graphics-hdr", &tr!("HDR"), &hdr_keywords(), |ui, kit| hdr_group(ui, kit, state));
@@ -1433,6 +1455,61 @@ fn graphics(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
 }
 
 fn graphics_general(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
+    if let Some(mode) = kit.choice_setting(
+        ui,
+        "settings::svg-aa",
+        &tr!("SVG Anti-Aliasing"),
+        Some(&tr!("Controls supersampled SVG rasterization for launcher icons. Changes apply immediately. Default: Balanced (SSAA 2x).")),
+        state.config.svg_aa_mode(),
+        &SvgAaMode::ALL,
+        |mode| mode.label().to_owned(),
+    ) {
+        state.config.set_svg_aa_mode(mode);
+    }
+    let mut bindless = state.config.ui_bindless_textures();
+    if kit.toggle_setting(
+        ui,
+        "settings::bindless-ui",
+        &tr!("Bindless UI Textures"),
+        Some(&tr!("Draws the launcher's interface through one shared texture table, which needs fewer draw calls and descriptor updates. Only used when your graphics driver supports it; otherwise the launcher falls back automatically. Turn it off if you see missing or wrong images in the interface. Default: On.")),
+        &mut bindless,
+    ) {
+        state.config.set_ui_bindless_textures(bindless);
+    }
+
+    adapters(ui, kit, state);
+
+    let api_spec = config::DropdownSettingId::GraphicsApiPreference.spec();
+    let supported = supported_graphics_apis();
+    if !supported.contains(&state.config.graphics_api_preference()) {
+        state
+            .config
+            .set_graphics_api_preference(GraphicsApiPreference::Auto);
+    }
+    if let Some(value) = kit.choice_setting(
+        ui,
+        "settings::graphics-api",
+        api_spec.label,
+        api_spec.info_tooltip,
+        state.config.graphics_api_preference(),
+        supported,
+        graphics_api_label,
+    ) {
+        state.config.set_graphics_api_preference(value);
+    }
+    toggles(
+        ui,
+        kit,
+        &mut state.config,
+        &[ToggleSettingId::FrameLimiterEnabled],
+    );
+    group(ui, kit, "settings::graphics-skin-preview", &tr!("Skin Preview"), &skin_preview_keywords(), |ui, kit| {
+        skin_preview_group(ui, kit, state)
+    });
+}
+
+/// The skin preview's smoothing, layers and motion blur.
+fn skin_preview_group(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
     if let Some(mode) = kit.choice_setting(
         ui,
         "settings::texel-aa",
@@ -1463,17 +1540,6 @@ fn graphics_general(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
             &[IntSettingId::SkinPreviewMsaaSamples],
         );
     }
-    if let Some(mode) = kit.choice_setting(
-        ui,
-        "settings::svg-aa",
-        &tr!("SVG Anti-Aliasing"),
-        Some(&tr!("Controls supersampled SVG rasterization for launcher icons. Changes apply immediately. Default: Balanced (SSAA 2x).")),
-        state.config.svg_aa_mode(),
-        &SvgAaMode::ALL,
-        |mode| mode.label().to_owned(),
-    ) {
-        state.config.set_svg_aa_mode(mode);
-    }
     toggles(
         ui,
         kit,
@@ -1484,16 +1550,6 @@ fn graphics_general(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         ],
     );
 
-    let mut bindless = state.config.ui_bindless_textures();
-    if kit.toggle_setting(
-        ui,
-        "settings::bindless-ui",
-        &tr!("Bindless UI Textures"),
-        Some(&tr!("Draws the launcher's interface through one shared texture table, which needs fewer draw calls and descriptor updates. Only used when your graphics driver supports it; otherwise the launcher falls back automatically. Turn it off if you see missing or wrong images in the interface. Default: On.")),
-        &mut bindless,
-    ) {
-        state.config.set_ui_bindless_textures(bindless);
-    }
 
     let mut blur = state.config.skin_preview_motion_blur_enabled();
     if kit.toggle_setting(
@@ -1549,33 +1605,6 @@ fn graphics_general(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
             state.config.set_skin_preview_motion_blur_sample_count(value.round() as i32);
         }
     }
-
-    adapters(ui, kit, state);
-
-    let api_spec = config::DropdownSettingId::GraphicsApiPreference.spec();
-    let supported = supported_graphics_apis();
-    if !supported.contains(&state.config.graphics_api_preference()) {
-        state
-            .config
-            .set_graphics_api_preference(GraphicsApiPreference::Auto);
-    }
-    if let Some(value) = kit.choice_setting(
-        ui,
-        "settings::graphics-api",
-        api_spec.label,
-        api_spec.info_tooltip,
-        state.config.graphics_api_preference(),
-        supported,
-        graphics_api_label,
-    ) {
-        state.config.set_graphics_api_preference(value);
-    }
-    toggles(
-        ui,
-        kit,
-        &mut state.config,
-        &[ToggleSettingId::FrameLimiterEnabled],
-    );
 }
 
 /// HDR on or off, and its controls while it is on.

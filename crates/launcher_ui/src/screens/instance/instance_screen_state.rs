@@ -121,6 +121,8 @@ pub struct InstanceScreenState {
     pub java_override_runtime_major: Option<u8>,
     pub linux_set_opengl_driver: bool,
     pub linux_use_zink_driver: bool,
+    /// This instance's own sandbox settings, or `None` to use the launcher's.
+    pub sandbox_override: Option<sandbox::SandboxSettings>,
     pub discord_rich_presence_mod_installed: bool,
     pub runtime_overrides_saved_fingerprint: Option<String>,
     pub runtime_overrides_dirty_since: Option<(String, std::time::Instant)>,
@@ -280,6 +282,7 @@ impl InstanceScreenState {
             java_override_runtime_major: instance.java_override_runtime_major,
             linux_set_opengl_driver,
             linux_use_zink_driver,
+            sandbox_override: instance.sandbox.clone(),
             discord_rich_presence_mod_installed: instance.discord_rich_presence_mod_installed,
             runtime_overrides_saved_fingerprint: None,
             runtime_overrides_dirty_since: None,

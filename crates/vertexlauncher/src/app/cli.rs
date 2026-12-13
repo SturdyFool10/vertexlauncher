@@ -155,6 +155,7 @@ async fn run_quick_launch(spec: QuickLaunchSpec) -> Result<(), String> {
         quick_play_multiplayer,
         linux_set_opengl_driver: launch_settings.linux_set_opengl_driver,
         linux_use_zink_driver: launch_settings.linux_use_zink_driver,
+        sandbox: launch_settings.sandbox,
     };
     let _ = launcher_ui::sync_runner::run_blocking(
         &store,

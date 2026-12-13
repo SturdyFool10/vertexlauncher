@@ -3204,6 +3204,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn typing_over_a_selection_replaces_it_and_collapses() {
+        let mut state = TextEditState::with_text("hello");
+        state.select_range(0, 3);
+        state.insert("x");
+        assert_eq!(state.text(), "xlo");
+        assert!(!state.has_selection());
+        assert_eq!(state.caret(), 1);
+    }
+
+    #[test]
     fn log_selection_ranges_are_ordered_whichever_way_they_were_dragged() {
         let mut selection = LogSelection::default();
         assert_eq!(selection.range(), None);

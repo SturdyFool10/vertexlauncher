@@ -247,6 +247,7 @@ fn install_hook(out: PathBuf, layers: bool) {
     let started = std::time::Instant::now();
     let mut frames = 0u32;
     let mut spent = std::time::Duration::ZERO;
+    let mut wall: Option<std::time::Instant> = None;
     ui::install_draw_hook(move |ui| {
         let settings = PreviewSettings {
             aa_mode: match std::env::var("PROBE_AA").as_deref() { Ok("off") => SkinPreviewAaMode::Off, Ok("fxaa") => SkinPreviewAaMode::Fxaa, Ok("smaa") => SkinPreviewAaMode::Smaa, Ok("taa") => SkinPreviewAaMode::Taa, Ok("fxaataa") => SkinPreviewAaMode::FxaaTaa, _ => SkinPreviewAaMode::Msaa },
@@ -269,12 +270,15 @@ fn install_hook(out: PathBuf, layers: bool) {
         if let (Some(frame), Some(renderer)) = (hook_frame, renderer.as_mut()) {
             let request = RenderRequest {
                 frame: &frame,
-                size: if std::env::var("PROBE_RESIZE").is_ok() && (frames / 5) % 2 == 1 { UVec2::new(480, 464) } else { UVec2::new(480, 460) },
+                size: (if std::env::var("PROBE_RESIZE").is_ok() && (frames / 5) % 2 == 1 { UVec2::new(480, 464) } else { UVec2::new(480, 460) }) * std::env::var("PROBE_SCALE").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(1),
                 settings: RenderSettings { aa_mode: settings.aa_mode, msaa_samples: std::env::var("PROBE_MSAA").ok().and_then(|v| v.parse().ok()).unwrap_or(4), texel_boundary_aa: false },
             };
             let began = std::time::Instant::now();
             if renderer.render(&mut ui.engine(), &request).expect("render") {
                 session.gpu_resend_all();
+            }
+            if std::env::var("PROBE_GPUTIME").is_ok() {
+                ui.engine().rhi().wait_idle();
             }
             if frames >= 10 {
                 spent += began.elapsed();
@@ -283,8 +287,26 @@ fn install_hook(out: PathBuf, layers: bool) {
                 ui.image(&ElementDesc::new().width(Sizing::Fixed(size.x as f32)).height(Sizing::Fixed(size.y as f32)), handle);
             }
             frames += 1;
+            if frames == 100 && std::env::var("PROBE_TIMINGS").is_ok() {
+                let mut engine = ui.engine();
+                let diagnostics = engine.diagnostics();
+                if let Some(window) = diagnostics.primary_window() {
+                    let timings = diagnostics.frame_timings(window.window_id);
+                    for (title, list) in [("gpu", &timings.gpu_passes), ("cpu passes", &timings.cpu_passes)] {
+                        let mut list = list.clone();
+                        list.sort_by(|a, b| b.1.total_cmp(&a.1));
+                        eprintln!("[probe] {title}: {list:?}");
+                    }
+                }
+            }
             if let Some(limit) = std::env::var("PROBE_FRAMES").ok().and_then(|v| v.parse::<u32>().ok()) {
+                if frames == 20 {
+                    wall = Some(std::time::Instant::now());
+                }
                 if frames >= limit {
+                    if let Some(w) = wall {
+                        eprintln!("[probe] wall time per frame (frames 20..{limit}): {:?}", w.elapsed() / (limit - 20));
+                    }
                     if let Some(mut window) = ui.engine().primary_window_control() {
                         window.request_close();
                     }

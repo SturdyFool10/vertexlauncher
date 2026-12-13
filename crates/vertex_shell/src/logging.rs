@@ -38,14 +38,23 @@ pub fn set_engine_log_filter(level: tracing::Level) {
 pub(crate) fn forward_engine_logs() {
     diagnostics::set_console_logging(false);
     set_engine_log_level(ENGINE_LEVEL.load(Ordering::Relaxed));
-    diagnostics::add_log_sink(|level, message| match level {
-        LogLevel::Trace => tracing::trace!(target: "sturdy", "{message}"),
-        LogLevel::Debug => tracing::debug!(target: "sturdy", "{message}"),
-        LogLevel::Info => tracing::info!(target: "sturdy", "{message}"),
-        LogLevel::Warn => tracing::warn!(target: "sturdy", "{message}"),
-        _ => {
-            crate::watchdog::engine_error(message);
-            tracing::error!(target: "sturdy", "{message}")
+    // The record sink also says where each line was logged from (the engine's C++ call site, or the origin a binding gave),
+    // so the location rides along as fields and the console and log file can show which engine code spoke.
+    diagnostics::add_log_record_sink(|level, at, message| {
+        let (file, line, function) = if at.known() { (at.file, at.line, at.function) } else { ("", 0, "") };
+        match level {
+            LogLevel::Trace => tracing::trace!(target: "sturdy", origin_file = file, origin_line = line, origin_function = function, "{message}"),
+            LogLevel::Debug => tracing::debug!(target: "sturdy", origin_file = file, origin_line = line, origin_function = function, "{message}"),
+            LogLevel::Info => tracing::info!(target: "sturdy", origin_file = file, origin_line = line, origin_function = function, "{message}"),
+            LogLevel::Warn => tracing::warn!(target: "sturdy", origin_file = file, origin_line = line, origin_function = function, "{message}"),
+            _ => {
+                if at.known() {
+                    crate::watchdog::engine_error(&format!("{message} ({file}:{line})"));
+                } else {
+                    crate::watchdog::engine_error(message);
+                }
+                tracing::error!(target: "sturdy", origin_file = file, origin_line = line, origin_function = function, "{message}")
+            }
         }
     });
 }

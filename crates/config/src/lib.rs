@@ -350,6 +350,9 @@ pub struct Config {
     legacy_windows_transparency_level: Option<WindowsTransparencyLevel>,
     linux_set_opengl_driver: bool,
     linux_use_zink_driver: bool,
+    /// How games are sandboxed by default; an instance can override it.
+    #[serde(default)]
+    sandbox: sandbox::SandboxSettings,
     theme_id: String,
     open_type_features_enabled: bool,
     open_type_features_to_enable: String,
@@ -986,6 +989,15 @@ impl Config {
     }
 
     /// Returns whether Linux OpenGL launches should force Mesa Zink.
+    /// The default sandbox settings for games.
+    pub fn sandbox(&self) -> &sandbox::SandboxSettings {
+        &self.sandbox
+    }
+
+    pub fn set_sandbox(&mut self, settings: sandbox::SandboxSettings) {
+        self.sandbox = settings;
+    }
+
     pub fn linux_use_zink_driver(&self) -> bool {
         self.linux_use_zink_driver
     }
@@ -1566,6 +1578,7 @@ impl Default for Config {
             legacy_windows_transparency_level: None,
             linux_set_opengl_driver: false,
             linux_use_zink_driver: false,
+            sandbox: sandbox::SandboxSettings::default(),
             theme_id: "matrix_oled".to_owned(),
             open_type_features_enabled: true,
             open_type_features_to_enable: String::new(),

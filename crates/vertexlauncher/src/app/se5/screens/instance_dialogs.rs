@@ -496,6 +496,38 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
                 );
             }
 
+            // Sandbox: the launcher's settings, or this instance's own.
+            kit.separator(ui);
+            kit.text(ui, TextRole::Heading, &tr!("Game Sandbox"));
+            let mut own_sandbox = session.state.sandbox_override.is_some();
+            if kit.toggle_setting(
+                ui,
+                "instance-settings::sandbox-own",
+                &tr!("Use sandbox settings for this instance only"),
+                Some(&tr!("When off, this instance uses the sandbox settings from the launcher's Settings. Turn it on to give this instance's mods different access, such as a VR runtime.")),
+                &mut own_sandbox,
+            ) {
+                session.state.sandbox_override = own_sandbox.then(|| state.config.sandbox().clone());
+            }
+            if let Some(settings) = session.state.sandbox_override.as_mut() {
+                super::sandbox_ui::editor(ui, kit, "instance-settings::sandbox", settings);
+            }
+            let effective = session.state.sandbox_override.clone().unwrap_or_else(|| state.config.sandbox().clone());
+            if let Some(add) = super::sandbox_ui::suggestion_hint(ui, kit, "instance-settings::sandbox", &root, &effective) {
+                let mut own = effective;
+                own.capabilities.extend(add);
+                session.state.sandbox_override = Some(own);
+            }
+
+            if let Some((folder, write)) = super::sandbox_ui::blocked_access(ui, kit, "instance-settings::sandbox", &root) {
+                let mut own = session.state.sandbox_override.clone().unwrap_or_else(|| state.config.sandbox().clone());
+                let list = if write { &mut own.extra_folders } else { &mut own.extra_read_folders };
+                if !list.contains(&folder) {
+                    list.push(folder);
+                }
+                session.state.sandbox_override = Some(own);
+            }
+
             // Maintenance.
             kit.separator(ui);
             kit.text(ui, TextRole::Heading, &tr!("Maintenance & Actions"));

@@ -74,6 +74,10 @@ fn emit_self_contained_linux() {
     let objects = cc::Build::new()
         .file(&source)
         .opt_level(2)
+        // C17, as the engine's own build compiles this file (`C_STANDARD 17`). The compiler's default is not safe: clang 22 and
+        // newer, and gcc 15, default to C23, where glibc's headers turn the shim's `vsscanf` and `strtol` calls into calls to the
+        // `__isoc23_*` functions the shim itself defines, so `sscanf` loops forever (the first gamepad lookup then never returns).
+        .flag("-std=gnu17")
         .flag("-fno-builtin")
         .flag("-fno-lto")
         .flag("-fvisibility=hidden")

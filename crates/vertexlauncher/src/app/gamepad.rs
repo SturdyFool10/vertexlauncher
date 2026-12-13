@@ -8,7 +8,7 @@ use std::{
 use std::{fs, io};
 
 use config::GamepadCalibration;
-use gilrs::{Axis, Button, EventType, Gamepad, GamepadId, Gilrs};
+use vertex_shell::sturdy::gamepad::{self as pads, Axis, Button, GamepadEvent, GamepadInfo};
 use launcher_ui::notification;
 use launcher_ui::screens::AppScreen;
 
@@ -89,6 +89,9 @@ pub struct GamepadPoll {
 
 #[derive(Debug, Clone)]
 struct DeviceState {
+    /// The buttons held at the last poll (the engine reports state, not presses, so a press is a bit that just turned on).
+    /// `None` until the first poll of the device, so a button already down when the launcher starts is not a press.
+    buttons: Option<u32>,
     /// Currently held navigation direction (None = nothing held).
     held_dir: Option<NavDir>,
     /// Which input source owns the current held direction.
@@ -119,19 +122,10 @@ struct DeviceState {
     right_trigger: f32,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct GamepadCapabilities {
-    has_left_stick_x: bool,
-    has_left_stick_y: bool,
-    has_any_primary_stick: bool,
-    has_any_face_button: bool,
-    has_any_dpad_button: bool,
-    has_any_shoulder_or_menu_button: bool,
-}
-
 impl Default for DeviceState {
     fn default() -> Self {
         Self {
+            buttons: None,
             held_dir: None,
             held_source: None,
             held_since: None,
@@ -150,17 +144,27 @@ impl Default for DeviceState {
     }
 }
 
-/// Polls connected gamepads and translates their input into egui navigation events.
+/// Reads the controllers through the engine's gamepad layer (process-wide, whichever window has focus) and translates their
+/// input into what the UI asks for: focus moves, activation, scrolling and the per-screen sticks.
 ///
-/// Call [`GamepadNavigator::update`] once per frame (before widgets are built).
+/// Call [`GamepadNavigator::poll`] once per frame (before widgets are built).
+///
+/// The engine reports pad *state*; presses and releases are the bits that changed since the last poll. Only pads with a gamepad
+/// mapping (the standard layout) are tracked: flight sticks, wheels and pedals are not controllers for a launcher.
 pub struct GamepadNavigator {
-    gilrs: Gilrs,
-    device_states: HashMap<GamepadId, DeviceState>,
+    /// The tracked pads that are plugged in, by engine id.
+    devices: HashMap<u32, GamepadInfo>,
+    device_states: HashMap<u32, DeviceState>,
     last_scroll_update: Instant,
-    known_gamepads: HashSet<GamepadId>,
+    known_gamepads: HashSet<u32>,
     prompted_uncalibrated: HashSet<String>,
     pending_calibration_request: Option<GamepadDeviceIdentity>,
     startup_scan_complete: bool,
+    /// Controller input is off while a game runs (see [`set_suspended`](Self::set_suspended)): the launcher does not read the
+    /// pads, so the game has them to itself.
+    suspended: bool,
+    /// The pad list is read again on the next poll (set when input comes back after a suspension: pads may have come and gone).
+    refresh_pending: bool,
     #[cfg(target_os = "linux")]
     linux_access_warning_emitted: bool,
     #[cfg(target_os = "linux")]
@@ -180,31 +184,73 @@ impl GamepadNavigator {
         log_linux_input_probe();
         #[cfg(target_os = "linux")]
         let linux_access_warning = linux_input_access_warning();
-        match Gilrs::new() {
-            Ok(gilrs) => Some(Self {
-                gilrs,
-                device_states: HashMap::new(),
-                last_scroll_update: Instant::now(),
-                known_gamepads: HashSet::new(),
-                prompted_uncalibrated: HashSet::new(),
-                pending_calibration_request: None,
-                startup_scan_complete: false,
-                #[cfg(target_os = "linux")]
-                linux_access_warning_emitted: false,
-                #[cfg(target_os = "linux")]
-                linux_probe_logged: true,
-                #[cfg(target_os = "linux")]
-                linux_access_warning,
-            }),
-            Err(err) => {
-                tracing::warn!(
-                    target: "vertexlauncher/gamepad",
-                    error = %err,
-                    "Gamepad subsystem unavailable; controller navigation disabled"
-                );
-                None
-            }
+        // Listing starts the engine's gamepad subsystem, which takes a few hundred milliseconds (it enumerates every input
+        // device): done here so the first frame of the UI does not wait for it. The pads themselves are read by `poll`.
+        if let Err(err) = pads::list() {
+            tracing::warn!(
+                target: "vertexlauncher/gamepad",
+                error = %err,
+                "Gamepad subsystem unavailable; controller navigation disabled"
+            );
+            return None;
         }
+        Some(Self::empty(
+            #[cfg(target_os = "linux")]
+            linux_access_warning,
+        ))
+    }
+
+    /// A navigator that has seen nothing yet.
+    fn empty(#[cfg(target_os = "linux")] linux_access_warning: Option<String>) -> Self {
+        Self {
+            devices: HashMap::new(),
+            device_states: HashMap::new(),
+            last_scroll_update: Instant::now(),
+            known_gamepads: HashSet::new(),
+            prompted_uncalibrated: HashSet::new(),
+            pending_calibration_request: None,
+            startup_scan_complete: false,
+            suspended: false,
+            refresh_pending: false,
+            #[cfg(target_os = "linux")]
+            linux_access_warning_emitted: false,
+            #[cfg(target_os = "linux")]
+            linux_probe_logged: true,
+            #[cfg(target_os = "linux")]
+            linux_access_warning,
+        }
+    }
+
+    /// Turns controller input off or on. While it is off (a game is running) [`poll`](Self::poll) reads nothing and asks for
+    /// nothing, so the launcher does not compete with the game for the pads: no navigation, no scrolling, no notifications.
+    /// Held directions are dropped when it goes off, and when it comes back the pads are looked at afresh and a button that is
+    /// still down from before does not count as a press.
+    pub fn set_suspended(&mut self, suspended: bool) {
+        if suspended == self.suspended {
+            return;
+        }
+        self.suspended = suspended;
+        self.device_states.clear();
+        if suspended {
+            tracing::info!(target: "vertexlauncher/gamepad", "Controller input is off while a game runs.");
+        } else {
+            self.refresh_pending = true;
+            self.last_scroll_update = Instant::now();
+            tracing::info!(target: "vertexlauncher/gamepad", "Controller input is back on.");
+        }
+    }
+
+    /// Whether a pad is one the launcher drives: it has the standard layout (a gamepad mapping), which brings both sticks,
+    /// the face buttons and the d-pad. Raw joysticks are left to the programs that want them.
+    fn should_track(info: &GamepadInfo) -> bool {
+        info.mapped
+    }
+
+    fn tracked(list: Vec<GamepadInfo>) -> HashMap<u32, GamepadInfo> {
+        list.into_iter()
+            .filter(Self::should_track)
+            .map(|info| (info.id, info))
+            .collect()
     }
 
     /// Reads the controllers and says what the user asked for this frame. Knows nothing about any UI toolkit:
@@ -215,13 +261,15 @@ impl GamepadNavigator {
         active_screen: AppScreen,
         slider_focused: bool,
     ) -> GamepadPoll {
+        if self.suspended {
+            return GamepadPoll::default();
+        }
         let now = Instant::now();
         let dt = now
             .duration_since(self.last_scroll_update)
             .as_secs_f32()
             .clamp(1.0 / 240.0, 0.05);
         self.last_scroll_update = now;
-        self.detect_startup_gamepads(calibrations);
         self.maybe_log_linux_input_probe();
         self.maybe_warn_about_linux_input_access();
 
@@ -230,108 +278,81 @@ impl GamepadNavigator {
         let mut h_scroll_delta: f32 = 0.0;
         let mut nav_actions = Vec::new();
 
-        // Drain all pending events from gilrs.
-        while let Some(ev) = self.gilrs.next_event() {
-            if ev.is_dropped() {
+        // Pads plugged in or out since the last frame.
+        let events = pads::take_events();
+        if !events.is_empty() || !self.startup_scan_complete || self.refresh_pending {
+            self.refresh_pending = false;
+            self.refresh_devices(&events, calibrations);
+        }
+
+        // Presses and releases: the bits of each pad's button state that changed.
+        let ids: Vec<u32> = self.devices.keys().copied().collect();
+        for id in ids {
+            let Some(state) = pads::state(id) else {
                 continue;
+            };
+            let device = self.device_states.entry(id).or_default();
+            let previous = device.buttons.replace(state.buttons);
+            let Some(previous) = previous else {
+                continue;
+            };
+            let pressed = |button: Button| state.down(button) && previous >> button as u32 & 1 == 0;
+            let released = |button: Button| !state.down(button) && previous >> button as u32 & 1 != 0;
+            if pressed(Button::DpadUp) {
+                out.input_seen = true;
+                nav_actions.push((id, NavDir::Up, HoldSource::Dpad));
             }
-            if !matches!(ev.event, EventType::Disconnected)
-                && self.gamepad_identity(ev.id).is_none()
+            if pressed(Button::DpadRight) {
+                out.input_seen = true;
+                if slider_focused {
+                    out.slider_step += 1;
+                } else {
+                    nav_actions.push((id, NavDir::Right, HoldSource::Dpad));
+                }
+            }
+            if pressed(Button::DpadDown) {
+                out.input_seen = true;
+                nav_actions.push((id, NavDir::Down, HoldSource::Dpad));
+            }
+            if pressed(Button::DpadLeft) {
+                out.input_seen = true;
+                if slider_focused {
+                    out.slider_step -= 1;
+                } else {
+                    nav_actions.push((id, NavDir::Left, HoldSource::Dpad));
+                }
+            }
+            if pressed(Button::South) {
+                out.input_seen = true;
+                out.south = true;
+            }
+            if pressed(Button::East) {
+                out.input_seen = true;
+                out.back = true;
+            }
+            // X opens the focused item's context menu (the keyboard Shift+F10 chord).
+            if pressed(Button::West) {
+                out.input_seen = true;
+                out.context_menu = true;
+            }
+            if pressed(Button::LeftStick) {
+                out.input_seen = true;
+                out.home_focus = true;
+            }
+            // Bumpers: coarse scroll
+            if pressed(Button::LeftShoulder) {
+                out.input_seen = true;
+                scroll_delta += 200.0;
+            }
+            if pressed(Button::RightShoulder) {
+                out.input_seen = true;
+                scroll_delta -= 200.0;
+            }
+            if [Button::DpadUp, Button::DpadDown, Button::DpadLeft, Button::DpadRight]
+                .into_iter()
+                .any(released)
             {
-                continue;
-            }
-            match ev.event {
-                EventType::Connected => {
-                    let identity = self.gamepad_identity(ev.id);
-                    let name = identity
-                        .as_ref()
-                        .map(|identity| identity.name.as_str())
-                        .unwrap_or(vertex_i18n::src!("Controller"));
-                    if self.known_gamepads.insert(ev.id) {
-                        tracing::info!(
-                            target: "vertexlauncher/gamepad",
-                            gamepad_name = %name,
-                            "Gamepad connected."
-                        );
-                        notification::info!("gamepad", "Gamepad connected: {name}", name = name);
-                    }
-                    if let Some(identity) = identity {
-                        self.maybe_queue_calibration_prompt(&identity, calibrations);
-                    }
-                }
-                EventType::Disconnected => {
-                    let name = self.gamepad_name(ev.id);
-                    self.device_states.remove(&ev.id);
-                    if self.known_gamepads.remove(&ev.id) {
-                        tracing::info!(
-                            target: "vertexlauncher/gamepad",
-                            gamepad_name = %name,
-                            "Gamepad disconnected."
-                        );
-                        notification::info!("gamepad", "Gamepad disconnected: {name}", name = name);
-                    }
-                }
-                EventType::ButtonPressed(button, _) => match button {
-                    Button::DPadUp => {
-                        out.input_seen = true;
-                        nav_actions.push((ev.id, NavDir::Up, HoldSource::Dpad))
-                    }
-                    Button::DPadRight => {
-                        out.input_seen = true;
-                        if slider_focused {
-                            out.slider_step += 1;
-                        } else {
-                            nav_actions.push((ev.id, NavDir::Right, HoldSource::Dpad))
-                        }
-                    }
-                    Button::DPadDown => {
-                        out.input_seen = true;
-                        nav_actions.push((ev.id, NavDir::Down, HoldSource::Dpad))
-                    }
-                    Button::DPadLeft => {
-                        out.input_seen = true;
-                        if slider_focused {
-                            out.slider_step -= 1;
-                        } else {
-                            nav_actions.push((ev.id, NavDir::Left, HoldSource::Dpad))
-                        }
-                    }
-                    Button::South => {
-                        out.input_seen = true;
-                        out.south = true;
-                    }
-                    Button::East => {
-                        out.input_seen = true;
-                        out.back = true
-                    }
-                    // X opens the focused item's context menu (the keyboard Shift+F10 chord).
-                    Button::West => {
-                        out.input_seen = true;
-                        out.context_menu = true;
-                    }
-                    Button::LeftThumb => {
-                        out.input_seen = true;
-                        out.home_focus = true;
-                    }
-                    // Bumpers: coarse scroll
-                    Button::LeftTrigger => {
-                        out.input_seen = true;
-                        scroll_delta += 200.0
-                    }
-                    Button::RightTrigger => {
-                        out.input_seen = true;
-                        scroll_delta -= 200.0
-                    }
-                    _ => {}
-                },
-                EventType::ButtonReleased(button, _) => {
-                    if button.is_dpad() {
-                        let state = self.device_states.entry(ev.id).or_default();
-                        Self::clear_hold(state);
-                    }
-                }
-                EventType::AxisChanged(_, _, _) => {}
-                _ => {}
+                Self::clear_hold(device);
             }
         }
 
@@ -439,24 +460,25 @@ impl GamepadNavigator {
     fn poll_current_axes(
         &mut self,
         calibrations: &BTreeMap<String, GamepadCalibration>,
-        nav_actions: &mut Vec<(GamepadId, NavDir, HoldSource)>,
+        nav_actions: &mut Vec<(u32, NavDir, HoldSource)>,
     ) {
+        // The engine's sticks run -1 to 1 with +Y down; the calibration (and the scroll and orbit code below) work with +Y up.
         let snapshots = self
-            .gilrs
-            .gamepads()
-            .filter(|(_, gamepad)| Self::should_track_gamepad(*gamepad))
-            .map(|(id, gamepad)| {
-                let identity = Self::identity_from_gamepad(gamepad);
-                (
-                    id,
-                    calibrations.get(identity.key.as_str()).cloned(),
-                    gamepad.value(Axis::LeftStickX),
-                    gamepad.value(Axis::LeftStickY),
-                    gamepad.value(Axis::RightStickX),
-                    gamepad.value(Axis::RightStickY),
-                    gamepad.value(Axis::LeftZ),
-                    gamepad.value(Axis::RightZ),
-                )
+            .devices
+            .values()
+            .filter_map(|info| {
+                let state = pads::state(info.id)?;
+                let identity = Self::identity_from_info(info);
+                Some((
+                    info.id,
+                    Self::calibration_for(calibrations, &identity.key).cloned(),
+                    state.axis(Axis::LeftX),
+                    -state.axis(Axis::LeftY),
+                    state.axis(Axis::RightX),
+                    -state.axis(Axis::RightY),
+                    state.axis(Axis::LeftTrigger),
+                    state.axis(Axis::RightTrigger),
+                ))
             })
             .collect::<Vec<_>>();
 
@@ -500,10 +522,10 @@ impl GamepadNavigator {
 
     fn update_polled_axis_x(
         state: &mut DeviceState,
-        gamepad_id: GamepadId,
+        gamepad_id: u32,
         value: f32,
         calibration: &GamepadCalibration,
-        nav_actions: &mut Vec<(GamepadId, NavDir, HoldSource)>,
+        nav_actions: &mut Vec<(u32, NavDir, HoldSource)>,
     ) {
         if !state.stick_x_seen {
             state.stick_x_seen = true;
@@ -540,10 +562,10 @@ impl GamepadNavigator {
 
     fn update_polled_axis_y(
         state: &mut DeviceState,
-        gamepad_id: GamepadId,
+        gamepad_id: u32,
         value: f32,
         calibration: &GamepadCalibration,
-        nav_actions: &mut Vec<(GamepadId, NavDir, HoldSource)>,
+        nav_actions: &mut Vec<(u32, NavDir, HoldSource)>,
     ) {
         if !state.stick_y_seen {
             state.stick_y_seen = true;
@@ -585,62 +607,104 @@ impl GamepadNavigator {
         state.last_repeat = None;
     }
 
-    fn detect_startup_gamepads(&mut self, calibrations: &BTreeMap<String, GamepadCalibration>) {
-        let connected_ids = self
-            .gilrs
-            .gamepads()
-            .filter(|(_, gamepad)| Self::should_track_gamepad(*gamepad))
-            .map(|(id, _)| id)
-            .collect::<Vec<_>>();
-
-        if !self.startup_scan_complete {
-            if connected_ids.is_empty() {
+    /// Brings the plugged-in list up to date after `events` (or at the first poll) and announces new and removed pads.
+    fn refresh_devices(
+        &mut self,
+        events: &[GamepadEvent],
+        calibrations: &BTreeMap<String, GamepadCalibration>,
+    ) {
+        let list = match pads::list() {
+            Ok(list) => list,
+            Err(err) => {
+                tracing::warn!(target: "vertexlauncher/gamepad", error = %err, "Listing the gamepads failed.");
+                return;
+            }
+        };
+        let listed = list.len();
+        let before = std::mem::replace(&mut self.devices, Self::tracked(list));
+        let startup = !self.startup_scan_complete;
+        if startup {
+            tracing::info!(
+                target: "vertexlauncher/gamepad",
+                listed,
+                tracked = self.devices.len(),
+                "The engine's gamepad layer started."
+            );
+        }
+        if startup {
+            if self.devices.is_empty() {
                 tracing::info!(
                     target: "vertexlauncher/gamepad",
                     "Gamepad subsystem initialized with no controllers connected."
                 );
-            } else {
-                for id in &connected_ids {
-                    if self.known_gamepads.insert(*id) {
-                        let identity = self.gamepad_identity(*id);
-                        let name = identity
-                            .as_ref()
-                            .map(|identity| identity.name.as_str())
-                            .unwrap_or(vertex_i18n::src!("Controller"));
-                        tracing::info!(
-                            target: "vertexlauncher/gamepad",
-                            gamepad_name = %name,
-                            "Detected connected controller at startup."
-                        );
-                        notification::info!("gamepad", "Detected gamepad: {name}", name = name);
-                        if let Some(identity) = identity {
-                            self.maybe_queue_calibration_prompt(&identity, calibrations);
-                        }
-                    }
-                }
             }
             self.startup_scan_complete = true;
-            return;
         }
-
-        for id in connected_ids {
-            if self.known_gamepads.insert(id) {
-                let identity = self.gamepad_identity(id);
-                let name = identity
-                    .as_ref()
-                    .map(|identity| identity.name.as_str())
-                    .unwrap_or(vertex_i18n::src!("Controller"));
+        for event in events {
+            if let GamepadEvent::Disconnected(id) = *event {
+                self.device_states.remove(&id);
+                if self.known_gamepads.remove(&id) {
+                    let name = before
+                        .get(&id)
+                        .map(|info| info.name.trim().to_owned())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| format!("Controller {id}"));
+                    tracing::info!(
+                        target: "vertexlauncher/gamepad",
+                        gamepad_name = %name,
+                        "Gamepad disconnected."
+                    );
+                    notification::info!("gamepad", "Gamepad disconnected: {name}", name = name);
+                }
+            }
+        }
+        let mut arrived: Vec<GamepadInfo> = self
+            .devices
+            .values()
+            .filter(|info| !self.known_gamepads.contains(&info.id))
+            .cloned()
+            .collect();
+        arrived.sort_by_key(|info| info.id);
+        for info in arrived {
+            self.known_gamepads.insert(info.id);
+            let identity = Self::identity_from_info(&info);
+            let name = if identity.name.is_empty() {
+                vertex_i18n::src!("Controller")
+            } else {
+                identity.name.as_str()
+            };
+            if startup {
                 tracing::info!(
                     target: "vertexlauncher/gamepad",
                     gamepad_name = %name,
-                    "Detected connected controller after startup."
+                    "Detected connected controller at startup."
                 );
                 notification::info!("gamepad", "Detected gamepad: {name}", name = name);
-                if let Some(identity) = identity {
-                    self.maybe_queue_calibration_prompt(&identity, calibrations);
-                }
+            } else {
+                tracing::info!(
+                    target: "vertexlauncher/gamepad",
+                    gamepad_name = %name,
+                    "Gamepad connected."
+                );
+                notification::info!("gamepad", "Gamepad connected: {name}", name = name);
             }
+            self.maybe_queue_calibration_prompt(&identity, calibrations);
         }
+    }
+
+    /// The calibration saved for the pad with `key`. Keys saved by the earlier controller layer ended in a device uuid the
+    /// engine does not report, so a saved key that starts with this one counts too and the calibration is not lost.
+    fn calibration_for<'a>(
+        calibrations: &'a BTreeMap<String, GamepadCalibration>,
+        key: &str,
+    ) -> Option<&'a GamepadCalibration> {
+        calibrations.get(key).or_else(|| {
+            calibrations
+                .range(key.to_owned()..)
+                .take_while(|(saved, _)| saved.starts_with(key))
+                .map(|(_, calibration)| calibration)
+                .next()
+        })
     }
 
     fn maybe_queue_calibration_prompt(
@@ -648,13 +712,8 @@ impl GamepadNavigator {
         identity: &GamepadDeviceIdentity,
         calibrations: &BTreeMap<String, GamepadCalibration>,
     ) {
-        let Some(gamepad) = self.connected_tracked_gamepad_by_key(identity.key.as_str()) else {
-            return;
-        };
-        if !Self::supports_stick_calibration(gamepad) {
-            return;
-        }
-        if calibrations.contains_key(identity.key.as_str()) {
+        // Every tracked pad has the standard layout, so both left-stick axes are there to calibrate.
+        if Self::calibration_for(calibrations, identity.key.as_str()).is_some() {
             return;
         }
         if !self.prompted_uncalibrated.insert(identity.key.clone()) {
@@ -670,29 +729,23 @@ impl GamepadNavigator {
     }
 
     pub fn current_left_stick(&self, device_key: &str) -> Option<GamepadStickSample> {
-        self.gilrs.gamepads().find_map(|(_, gamepad)| {
-            if !Self::should_track_gamepad(gamepad) {
-                return None;
-            }
-            let identity = Self::identity_from_gamepad(gamepad);
-            (identity.key == device_key).then(|| GamepadStickSample {
-                x: gamepad.value(Axis::LeftStickX),
-                y: gamepad.value(Axis::LeftStickY),
-            })
+        self.devices.values().find_map(|info| {
+            (Self::identity_from_info(info).key == device_key).then(|| {
+                let state = pads::state(info.id)?;
+                Some(GamepadStickSample {
+                    x: state.axis(Axis::LeftX),
+                    y: -state.axis(Axis::LeftY),
+                })
+            })?
         })
     }
 
     pub fn reset_navigation_state(&mut self, device_key: &str) {
         let matching_ids = self
-            .gilrs
-            .gamepads()
-            .filter_map(|(id, gamepad)| {
-                if !Self::should_track_gamepad(gamepad) {
-                    return None;
-                }
-                let identity = Self::identity_from_gamepad(gamepad);
-                (identity.key == device_key).then_some(id)
-            })
+            .devices
+            .values()
+            .filter(|info| Self::identity_from_info(info).key == device_key)
+            .map(|info| info.id)
             .collect::<Vec<_>>();
 
         for id in matching_ids {
@@ -702,110 +755,12 @@ impl GamepadNavigator {
         }
     }
 
-    pub fn gamepad_identity(&self, id: GamepadId) -> Option<GamepadDeviceIdentity> {
-        self.gilrs
-            .connected_gamepad(id)
-            .filter(|gamepad| Self::should_track_gamepad(*gamepad))
-            .map(Self::identity_from_gamepad)
-    }
-
-    fn connected_tracked_gamepad_by_key(&self, device_key: &str) -> Option<Gamepad<'_>> {
-        self.gilrs.gamepads().find_map(|(_, gamepad)| {
-            if !Self::should_track_gamepad(gamepad) {
-                return None;
-            }
-            let identity = Self::identity_from_gamepad(gamepad);
-            (identity.key == device_key).then_some(gamepad)
-        })
-    }
-
-    fn should_track_gamepad(gamepad: Gamepad<'_>) -> bool {
-        Self::should_track_capabilities(Self::gamepad_capabilities(gamepad))
-    }
-
-    fn supports_stick_calibration(gamepad: Gamepad<'_>) -> bool {
-        Self::supports_stick_calibration_capabilities(Self::gamepad_capabilities(gamepad))
-    }
-
-    fn gamepad_capabilities(gamepad: Gamepad<'_>) -> GamepadCapabilities {
-        GamepadCapabilities {
-            has_left_stick_x: gamepad.axis_data(Axis::LeftStickX).is_some(),
-            has_left_stick_y: gamepad.axis_data(Axis::LeftStickY).is_some(),
-            has_any_primary_stick: [
-                Axis::LeftStickX,
-                Axis::LeftStickY,
-                Axis::RightStickX,
-                Axis::RightStickY,
-                Axis::DPadX,
-                Axis::DPadY,
-            ]
-            .into_iter()
-            .any(|axis| gamepad.axis_data(axis).is_some()),
-            has_any_face_button: [
-                Button::South,
-                Button::East,
-                Button::North,
-                Button::West,
-                Button::C,
-                Button::Z,
-            ]
-            .into_iter()
-            .any(|button| gamepad.button_data(button).is_some()),
-            has_any_dpad_button: [
-                Button::DPadUp,
-                Button::DPadDown,
-                Button::DPadLeft,
-                Button::DPadRight,
-            ]
-            .into_iter()
-            .any(|button| gamepad.button_data(button).is_some()),
-            has_any_shoulder_or_menu_button: [
-                Button::LeftTrigger,
-                Button::LeftTrigger2,
-                Button::RightTrigger,
-                Button::RightTrigger2,
-                Button::Select,
-                Button::Start,
-                Button::Mode,
-                Button::LeftThumb,
-                Button::RightThumb,
-            ]
-            .into_iter()
-            .any(|button| gamepad.button_data(button).is_some()),
-        }
-    }
-
-    fn should_track_capabilities(capabilities: GamepadCapabilities) -> bool {
-        let has_standard_buttons = capabilities.has_any_face_button
-            || capabilities.has_any_dpad_button
-            || capabilities.has_any_shoulder_or_menu_button;
-        has_standard_buttons && capabilities.has_any_primary_stick
-    }
-
-    fn supports_stick_calibration_capabilities(capabilities: GamepadCapabilities) -> bool {
-        capabilities.has_left_stick_x
-            && capabilities.has_left_stick_y
-            && (capabilities.has_any_face_button
-                || capabilities.has_any_dpad_button
-                || capabilities.has_any_shoulder_or_menu_button)
-    }
-
-    fn identity_from_gamepad(gamepad: Gamepad<'_>) -> GamepadDeviceIdentity {
-        let name = gamepad.name().trim().to_owned();
-        let vendor_id = gamepad.vendor_id();
-        let product_id = gamepad.product_id();
-        let uuid = gamepad.uuid();
-        let uuid = if uuid.iter().all(|byte| *byte == 0) {
-            None
-        } else {
-            Some(
-                uuid.iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>(),
-            )
-        };
+    fn identity_from_info(info: &GamepadInfo) -> GamepadDeviceIdentity {
+        let name = info.name.trim().to_owned();
+        let vendor_id = (info.vendor != 0).then_some(info.vendor);
+        let product_id = (info.product != 0).then_some(info.product);
         let key = format!(
-            "{}:{}:{}:{}",
+            "{}:{}:{}:",
             name.to_ascii_lowercase(),
             vendor_id
                 .map(|value| format!("{value:04x}"))
@@ -813,14 +768,13 @@ impl GamepadNavigator {
             product_id
                 .map(|value| format!("{value:04x}"))
                 .unwrap_or_default(),
-            uuid.clone().unwrap_or_default()
         );
         GamepadDeviceIdentity {
             key,
             name,
             vendor_id,
             product_id,
-            uuid,
+            uuid: None,
         }
     }
 
@@ -851,13 +805,6 @@ impl GamepadNavigator {
                 log_linux_input_probe();
             }
         }
-    }
-
-    fn gamepad_name(&self, id: GamepadId) -> String {
-        self.gamepad_identity(id)
-            .map(|identity| identity.name)
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| format!("Controller {id:?}"))
     }
 
     fn normalized_x(value: f32, calibration: &GamepadCalibration) -> f32 {
@@ -982,53 +929,63 @@ fn linux_event_device_name(event_path: &std::path::Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{GamepadCapabilities, GamepadNavigator};
+    use super::GamepadNavigator;
+    use config::GamepadCalibration;
+    use std::collections::BTreeMap;
+    use vertex_shell::sturdy::gamepad::{Connection, DeviceKind, GamepadInfo};
 
-    #[test]
-    fn tracked_gamepads_need_standard_controls_and_axes() {
-        let capabilities = GamepadCapabilities {
-            has_left_stick_x: true,
-            has_left_stick_y: true,
-            has_any_primary_stick: true,
-            has_any_face_button: true,
-            has_any_dpad_button: false,
-            has_any_shoulder_or_menu_button: false,
-        };
-
-        assert!(GamepadNavigator::should_track_capabilities(capabilities));
-        assert!(GamepadNavigator::supports_stick_calibration_capabilities(
-            capabilities
-        ));
+    fn info(mapped: bool) -> GamepadInfo {
+        GamepadInfo {
+            id: 3,
+            name: " Pad ".to_owned(),
+            kind: DeviceKind::Standard,
+            vendor: 0x045e,
+            product: 0x028e,
+            connection: Connection::Wired,
+            player_index: None,
+            mapped,
+            has_rumble: false,
+            has_trigger_rumble: false,
+            has_led: false,
+            has_accelerometer: false,
+            has_gyroscope: false,
+            has_touchpad: false,
+            battery_percent: None,
+            charging: false,
+        }
     }
 
     #[test]
-    fn stick_calibration_requires_both_left_stick_axes() {
-        let capabilities = GamepadCapabilities {
-            has_left_stick_x: true,
-            has_left_stick_y: false,
-            has_any_primary_stick: true,
-            has_any_face_button: true,
-            has_any_dpad_button: false,
-            has_any_shoulder_or_menu_button: false,
-        };
-
-        assert!(GamepadNavigator::should_track_capabilities(capabilities));
-        assert!(!GamepadNavigator::supports_stick_calibration_capabilities(
-            capabilities
-        ));
+    fn only_pads_with_the_standard_layout_are_tracked() {
+        assert!(GamepadNavigator::should_track(&info(true)));
+        assert!(!GamepadNavigator::should_track(&info(false)));
     }
 
     #[test]
-    fn pseudo_devices_without_standard_buttons_are_ignored() {
-        let capabilities = GamepadCapabilities {
-            has_left_stick_x: true,
-            has_left_stick_y: true,
-            has_any_primary_stick: true,
-            has_any_face_button: false,
-            has_any_dpad_button: false,
-            has_any_shoulder_or_menu_button: false,
-        };
+    fn a_pads_key_names_it_by_name_vendor_and_product() {
+        let identity = GamepadNavigator::identity_from_info(&info(true));
+        assert_eq!(identity.key, "pad:045e:028e:");
+        assert_eq!(identity.name, "Pad");
+        assert_eq!(identity.vendor_id, Some(0x045e));
+    }
 
-        assert!(!GamepadNavigator::should_track_capabilities(capabilities));
+    #[test]
+    fn a_calibration_saved_under_a_key_with_a_device_uuid_is_still_found() {
+        let mut saved = BTreeMap::new();
+        saved.insert("pad:045e:028e:0300abcd".to_owned(), GamepadCalibration::default());
+        saved.insert("other:0001:0002:".to_owned(), GamepadCalibration::default());
+        assert!(GamepadNavigator::calibration_for(&saved, "pad:045e:028e:").is_some());
+        assert!(GamepadNavigator::calibration_for(&saved, "pad:045e:0001:").is_none());
+    }
+
+    #[test]
+    fn a_suspended_navigator_reads_nothing_and_asks_for_nothing() {
+        let mut navigator = GamepadNavigator::empty(#[cfg(target_os = "linux")] None);
+        navigator.set_suspended(true);
+        let poll = navigator.poll(&BTreeMap::new(), launcher_ui::screens::AppScreen::Skins, false);
+        assert!(poll.nav.is_empty() && !poll.south && !poll.back && !poll.input_seen);
+        assert!(!navigator.startup_scan_complete, "the engine must not have been asked while suspended");
+        navigator.set_suspended(false);
+        assert!(navigator.refresh_pending);
     }
 }
