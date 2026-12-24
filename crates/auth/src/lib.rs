@@ -1,5 +1,6 @@
 //! Authentication API for Microsoft -> Xbox -> Minecraft account login flows.
 
+mod announced_capes;
 mod cache;
 mod constants;
 mod device_code;
@@ -13,6 +14,7 @@ mod util;
 use std::sync::mpsc;
 
 pub use constants::{BUILTIN_MICROSOFT_CLIENT_ID, BUILTIN_MICROSOFT_TENANT};
+pub use announced_capes::{announced_cape_ids, seed_announced_capes, set_announced_cape_ids};
 pub use error::AuthError;
 pub use secret_store::{insecure_token_file_path, set_insecure_file_storage};
 pub use types::{

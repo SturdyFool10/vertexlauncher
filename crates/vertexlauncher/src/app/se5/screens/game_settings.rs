@@ -144,13 +144,7 @@ pub fn dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) ->
 
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        close = kit.button(
-            ui,
-            "game-settings::close",
-            &tr!("Close"),
-            ButtonKind::Neutral,
-            true,
-        );
+        close = kit.neutral_button(ui, "game-settings::close", &tr!("Close"));
     });
     let done = close || ((response.dismissed || kit.back_pressed()) && !was_capturing);
     if done {
@@ -361,13 +355,7 @@ fn setting(
                 kit.text(ui, TextRole::Body, label);
                 kit.fill(ui);
                 kit.text(ui, TextRole::Strong, &shown);
-                if kit.button(
-                    ui,
-                    &format!("{id}::unbind"),
-                    &tr!("Unbind"),
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                if kit.neutral_button(ui, &format!("{id}::unbind"), &tr!("Unbind")) {
                     gs.session.set_keybind(key, "key.keyboard.unknown");
                 }
                 if kit.button(
@@ -808,13 +796,7 @@ fn sync_tab(
         instances.game_settings_sync.resource_packs = packs;
     }
     kit.gap(ui, f32::from(kit::SPACE_MD));
-    if kit.button(
-        ui,
-        "game-settings::sync::now",
-        &tr!("Sync now"),
-        ButtonKind::Neutral,
-        true,
-    ) {
+    if kit.neutral_button(ui, "game-settings::sync::now", &tr!("Sync now")) {
         api::sync_now(instances, config);
     }
 }

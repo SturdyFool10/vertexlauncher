@@ -490,13 +490,7 @@ fn entry_row(
         if entry.targets.len() > 1 {
             let _buttons = kit.row(ui, kit::SPACE_SM);
             for (index, target) in entry.targets.iter().enumerate() {
-                if kit.button(
-                    ui,
-                    &format!("{id}::launch::{index}"),
-                    &target.instance_name,
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                if kit.neutral_button(ui, &format!("{id}::launch::{index}"), &target.instance_name) {
                     result = Some(EntryAction::Launch(index));
                 }
             }
@@ -811,20 +805,8 @@ pub fn viewer(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, key: &str) -
             );
         } else {
             let _row = kit.row(ui, kit::SPACE_SM);
-            copy = kit.button(
-                ui,
-                "home-screenshot::copy",
-                &tr!("Copy"),
-                ButtonKind::Neutral,
-                true,
-            );
-            if kit.button(
-                ui,
-                "home-screenshot::folder",
-                &tr!("Show in folder"),
-                ButtonKind::Neutral,
-                true,
-            ) && let Some(parent) = shot.path.parent()
+            copy = kit.neutral_button(ui, "home-screenshot::copy", &tr!("Copy"));
+            if kit.neutral_button(ui, "home-screenshot::folder", &tr!("Show in folder")) && let Some(parent) = shot.path.parent()
                 && let Err(err) = launcher_ui::desktop::open_in_file_manager(parent)
             {
                 launcher_ui::notification::error!("screenshots", "Failed to open the folder: {err}", err = err);
@@ -837,13 +819,7 @@ pub fn viewer(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, key: &str) -
                 ButtonKind::Danger,
                 true,
             );
-            close = kit.button(
-                ui,
-                "home-screenshot::close",
-                &tr!("Close"),
-                ButtonKind::Neutral,
-                true,
-            );
+            close = kit.neutral_button(ui, "home-screenshot::close", &tr!("Close"));
         }
     });
     if copy {

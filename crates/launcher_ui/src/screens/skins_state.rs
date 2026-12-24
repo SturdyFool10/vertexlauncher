@@ -63,6 +63,10 @@ pub(super) struct SkinManagerState {
     pub(super) orbit_pause_accumulated_secs: f64,
     pub(super) camera_last_frame_time: Option<f64>,
     pub(super) refresh_on_open_pending: bool,
+    /// The user asked for a refresh, which also renews the account's session; the app takes this once.
+    pub(super) renewal_requested: bool,
+    /// A renewal was asked for, so the first new token is a reason to read the profile again with it.
+    pub(super) refetch_on_new_token: bool,
     /// The last profile refresh failed (often because the account's token was still being renewed), so a new token is a reason
     /// to try again.
     pub(super) last_refresh_failed: bool,
@@ -127,6 +131,8 @@ impl Default for SkinManagerState {
             orbit_pause_accumulated_secs: 0.0,
             camera_last_frame_time: None,
             refresh_on_open_pending: false,
+            renewal_requested: false,
+            refetch_on_new_token: false,
             last_refresh_failed: false,
         }
     }
@@ -172,7 +178,8 @@ impl SkinManagerState {
             self.active_player_name = Some(auth.player_name.clone());
             // A new token for a profile that never loaded (the refresh ran on the old, expiring token and failed, or had
             // no token at all) gets another try instead of leaving the screen empty.
-            if token_changed && auth.access_token.is_some() && (self.base_skin_png.is_none() || self.last_refresh_failed) {
+            if token_changed && auth.access_token.is_some() && (self.base_skin_png.is_none() || self.last_refresh_failed || self.refetch_on_new_token) {
+                self.refetch_on_new_token = false;
                 self.refresh_on_open_pending = true;
             }
             tracing::info!(

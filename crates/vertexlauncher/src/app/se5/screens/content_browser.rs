@@ -64,23 +64,11 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
 
     let _row = kit.row(ui, kit::SPACE_SM);
     if api::is_detail(&state.content)
-        && kit.button(
-            ui,
-            "content::back-browser",
-            &tr!("Back to Mod Browser"),
-            ButtonKind::Neutral,
-            true,
-        )
+        && kit.neutral_button(ui, "content::back-browser", &tr!("Back to Mod Browser"))
     {
         api::back_to_browse(&mut state.content);
     }
-    if kit.button(
-        ui,
-        "content::back-instance",
-        &tr!("Back to Instance"),
-        ButtonKind::Neutral,
-        true,
-    ) {
+    if kit.neutral_button(ui, "content::back-instance", &tr!("Back to Instance")) {
         state.open(AppScreen::Instance);
     }
 }

@@ -15,7 +15,7 @@ use vertex_shell::sturdy::ui::{
 
 use super::super::AppState;
 use super::super::icons::Icon;
-use super::super::kit::{self, ButtonKind, Kit, TextRole};
+use super::super::kit::{self, ButtonKind, Kit, MenuEntry, TextRole};
 
 const PREVIEW_HEIGHT: f32 = 460.0;
 /// The model stands in the middle of the canvas, so only this much of its width is drawn (centred).
@@ -43,6 +43,8 @@ pub struct SkinsView {
     gpu_failure: Option<GpuFailure>,
     /// Failures in a row since the preview last drew; sets the length of the pause.
     gpu_failures_in_a_row: u32,
+    /// The right-click menu of the refresh button.
+    refresh_menu: vertex_shell::sturdy::ui_kit::PopupState,
 }
 
 /// Why the GPU preview is not showing, and when it will be tried again.
@@ -112,15 +114,15 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
                 xuid: context.xuid,
                 user_type: context.user_type,
             });
-    let busy = state
-        .skins
-        .tick(auth.as_ref(), opened, &settings);
-    if busy {
+    state.skins.tick(auth.as_ref(), opened, &settings);
+    if state.skins.take_renewal_request()
+        && let Some(auth) = &auth
+    {
+        state.auth.refresh_account_token(&auth.player_uuid);
     }
     if let Some(path) = state
         .file_dialogs
-        .take(PICK_SLOT)
-        .and_then(|paths| paths.into_iter().next())
+        .take_first(PICK_SLOT)
     {
         state.skins.load_skin_path(path);
     }
@@ -335,12 +337,14 @@ fn preview(
         skins.toggle_elytra();
     }
     drop(_controls);
-    refresh_button(ui, kit, skins);
+    refresh_button(ui, kit, view, skins);
 }
 
-/// A large refresh button over the viewer's top-right corner: fetches the skin, model and capes again.
-fn refresh_button(ui: &mut Ui<'_>, kit: &mut Kit, skins: &mut SkinsSession) {
+/// A large refresh button over the viewer's top-right corner: fetches the skin, model and capes again. Right-click
+/// for a hard refresh, which also renews the account's session and checks for new capes with it.
+fn refresh_button(ui: &mut Ui<'_>, kit: &mut Kit, view: &mut SkinsView, skins: &mut SkinsSession) {
     const ID: &str = "skins::refresh";
+    const MENU_ID: &str = "skins::refresh-menu";
     let busy = skins.refreshing();
     let hovered = ui.hovered(ID) && !busy;
     {
@@ -367,9 +371,16 @@ fn refresh_button(ui: &mut Ui<'_>, kit: &mut Kit, skins: &mut SkinsSession) {
         let color = if busy { kit.palette.text_muted.with_w(0.5) } else { kit.palette.text };
         kit.icon(ui, Icon::Refresh, 26.0, color);
     }
-    kit.tooltip(ui, ID, &tr!("Refresh skin and capes"));
+    kit.tooltip(ui, ID, &tr!("Refresh skin and capes. Right-click for a hard refresh."));
     if !busy && kit.clicked_plain(ui, ID) {
         skins.refresh();
+    }
+    if !busy && let Some(at) = kit.secondary(ui, ID) {
+        kit.open_context_menu(MENU_ID, &mut view.refresh_menu, at);
+    }
+    let items = [MenuEntry::new(tr!("Hard refresh")).icon(Icon::Refresh)];
+    if kit.context_menu(ui, MENU_ID, &mut view.refresh_menu, &items).is_some() {
+        skins.hard_refresh();
     }
 }
 

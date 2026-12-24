@@ -125,4 +125,9 @@ impl FileDialogs {
             }
         })
     }
+
+    /// The first path of a finished dialog, once; `None` while it is open, and after a cancel or failure.
+    pub fn take_first(&mut self, slot: &str) -> Option<PathBuf> {
+        self.take(slot).and_then(|paths| paths.into_iter().next())
+    }
 }

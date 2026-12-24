@@ -30,8 +30,7 @@ pub fn start(state: &mut AppState) {
 pub fn poll(state: &mut AppState) {
     if let Some(path) = state
         .file_dialogs
-        .take(SLOT)
-        .and_then(|paths| paths.into_iter().next())
+        .take_first(SLOT)
     {
         let installations_root = state
             .config

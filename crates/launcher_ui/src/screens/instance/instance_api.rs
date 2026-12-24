@@ -48,13 +48,13 @@ impl InstanceSession {
                         instance.instance_root_override = Some(dest_path.clone());
                         instances_changed = true;
                     }
-                    state.move_instance_completion_message = Some(tr!("Instance moved to {dest_path}.", dest_path = dest_path.display()).into_owned());
-                    state.move_instance_completion_failed = false;
+                    state.moving.completion_message = Some(tr!("Instance moved to {dest_path}.", dest_path = dest_path.display()).into_owned());
+                    state.moving.completion_failed = false;
                     state.status_message = Some(tr!("Instance moved to {dest_path}.", dest_path = dest_path.display()).into_owned());
                 }
                 MoveInstanceResult::Failed { reason } => {
-                    state.move_instance_completion_message = Some(tr!("Instance move failed: {reason}", reason = reason).into_owned());
-                    state.move_instance_completion_failed = true;
+                    state.moving.completion_message = Some(tr!("Instance move failed: {reason}", reason = reason).into_owned());
+                    state.moving.completion_failed = true;
                     state.status_message = Some(tr!("Instance move failed: {reason}", reason = reason).into_owned());
                 }
             }
@@ -87,9 +87,9 @@ impl InstanceSession {
             || state.delete_screenshot_in_flight
             || state.log_scan_in_flight
             || state.log_load_in_flight
-            || state.export_vtmpack_in_flight
-            || state.export_server_in_flight
-            || state.move_instance_in_flight;
+            || state.vtmpack_export.in_flight
+            || state.server_export.in_flight
+            || state.moving.in_flight;
         Tick { busy, instances_changed }
     }
 
@@ -246,18 +246,18 @@ pub const MAX_LOG_LINES: usize = MAX_INSTANCE_LOG_LINES;
 
 /// The top-level entries of the instance root the export dialogs offer, kept fresh in the background.
 pub fn root_entries(state: &mut InstanceScreenState, server: bool, root: &Path) -> (Vec<(String, bool)>, bool, bool) {
-    let cache = if server { &mut state.export_server_root_entries } else { &mut state.export_vtmpack_root_entries };
+    let cache = if server { &mut state.server_export.root_entries } else { &mut state.vtmpack_export.root_entries };
     let listing = cache.poll(root);
     let entries = listing.entries.iter().map(|entry| (entry.name.clone(), entry.is_dir)).collect();
     (entries, listing.loaded, listing.root_exists)
 }
 
 pub fn sync_vtmpack_options(state: &mut InstanceScreenState, root: &Path) {
-    vtmpack::sync_vtmpack_export_options(root, &mut state.export_vtmpack_options);
+    vtmpack::sync_vtmpack_export_options(root, &mut state.vtmpack_export.options);
 }
 
 pub fn sync_server_options(state: &mut InstanceScreenState, root: &Path) {
-    sync_server_export_options(root, &mut state.export_server_included_root_entries);
+    sync_server_export_options(root, &mut state.server_export.included_root_entries);
 }
 
 pub fn default_vtmpack_selection(entry: &str) -> bool {
@@ -272,12 +272,12 @@ pub fn start_vtmpack_export(state: &mut InstanceScreenState, instance: &Instance
         modloader: instance.modloader.clone(),
         modloader_version: instance.modloader_version.clone(),
     };
-    let options = state.export_vtmpack_options.clone();
+    let options = state.vtmpack_export.options.clone();
     request_vtmpack_export(state, metadata, root, vtmpack::enforce_vtmpack_extension(output), options);
 }
 
 pub fn start_vtmpatch_export(state: &mut InstanceScreenState, instance_name: String, root: PathBuf, base: PathBuf, output: PathBuf) {
-    let options = state.export_vtmpack_options.clone();
+    let options = state.vtmpack_export.options.clone();
     request_vtmpatch_export(state, instance_name, root, base, vtmpack::enforce_vtmpatch_extension(output), options);
 }
 
@@ -291,7 +291,7 @@ pub fn default_vtmpatch_name(instance_name: &str) -> String {
 
 pub fn start_server_export(state: &mut InstanceScreenState, instance: &InstanceRecord, root: PathBuf, config: &Config) {
     let output = default_server_export_output_path(instance, config);
-    let included = state.export_server_included_root_entries.clone();
+    let included = state.server_export.included_root_entries.clone();
     request_server_export(state, instance.clone(), root, output, included, config.force_java_21_minimum());
 }
 

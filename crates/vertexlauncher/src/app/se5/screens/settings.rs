@@ -46,49 +46,9 @@ thread_local! {
 }
 
 pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
-    let signature = (
-        state.config.graphics_api_preference(),
-        state.config.graphics_adapter_explicit_hash().unwrap_or(0),
-        state.config.graphics_adapter_profile() as u8 + 16 * state.config.graphics_adapter_preference_type() as u8,
-    );
-    if state.settings.graphics_signature != Some(signature) {
-        // The first time through this only sets the baseline; later it means the user changed a graphics setting.
-        if state.settings.graphics_signature.is_some() {
-            state.settings.graphics_refresh_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
-        }
-        state.settings.graphics_signature = Some(signature);
-    }
-    let refreshing = state.settings.graphics_refresh_until.is_some_and(|until| std::time::Instant::now() < until);
-    if !refreshing {
-        state.settings.graphics_refresh_until = None;
-    }
+    let refreshing = track_graphics_changes(state);
     if state.settings.adapters.is_none() || refreshing {
-        let adapters = ui.engine().available_adapters();
-        // The GPU the engine is running on, for the System section.
-        if let Some((adapter, offer)) = adapters.iter().find_map(|adapter| {
-            adapter
-                .backends
-                .iter()
-                .find(|offer| offer.active)
-                .map(|offer| (adapter, offer))
-        }) {
-            super::super::super::app_metadata::record_graphics_adapter(
-                &adapter.name,
-                &active_api_label(offer),
-                &adapter.vendor,
-                &offer.driver_version,
-            );
-        }
-        if state.settings.adapters.is_none() {
-            state.settings.adapters = Some(
-                adapters
-                    .into_iter()
-                    .map(|adapter| (adapter.name, adapter_hash(&adapter.stable_id)))
-                    .collect(),
-            );
-        }
-        if refreshing {
-        }
+        refresh_adapters(ui, state);
     }
     poll_purge(state);
     let _scroll = kit.scroll(ui, "settings::scroll", kit::SPACE_LG, kit::SPACE_XL);
@@ -126,13 +86,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         "sandbox",
         &tr!("Game Sandbox"),
         &tr!("Keeps the game, and every mod in it, away from your files and other programs' data."),
-        |ui, kit| {
-            let mut settings = state.config.sandbox().clone();
-            if super::sandbox_ui::editor(ui, kit, "settings::sandbox", &mut settings) {
-                state.config.set_sandbox(settings.clone());
-            }
-            super::sandbox_ui::self_test_panel(ui, kit, "settings::sandbox", &settings);
-        },
+        |ui, kit| game_sandbox(ui, kit, state),
     );
     section(
         ui,
@@ -148,44 +102,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         "notifications",
         &tr!("Notifications"),
         &tr!("How notification popups expire and fade away."),
-        |ui, kit| {
-            toggles(
-                ui,
-                kit,
-                &mut state.config,
-                &[ToggleSettingId::NotificationExpiryBarsEmptyLeft],
-            );
-            floats(
-                ui,
-                kit,
-                &mut state.config,
-                &[FloatSettingId::NotificationFadeOutSeconds],
-            );
-            if let Some(easing) = kit.choice_setting(
-            ui,
-            "settings::notification-easing",
-            &tr!("Notification Fade Out Easing"),
-            Some(&tr!("The curve of the fade-out animation. Linear fades at a constant rate; Cubic and Exponential ease in, out, or both, and the Exponential curves are the most abrupt. Changes apply immediately. Default: Cubic In/Out.")),
-            state.config.notification_easing(),
-            &NotificationEasing::ALL,
-            |easing| easing.label().to_owned(),
-        ) {
-            state.config.set_notification_easing(easing);
-        }
-            if kit.button(
-                ui,
-                "settings::test-notification",
-                &tr!("Test notification"),
-                ButtonKind::Neutral,
-                true,
-            ) {
-                notification::emit(
-                    notification::Severity::Info,
-                    tr!("Settings"),
-                    tr!("This is a test notification."),
-                );
-            }
-        },
+        |ui, kit| notifications(ui, kit, state),
     );
     section(
         ui,
@@ -244,32 +161,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         "minecraft",
         &tr!("Minecraft"),
         &tr!("Version catalog behavior and content provider access."),
-        |ui, kit| {
-            kit.text(ui, TextRole::Heading, &tr!("Minecraft Version Groups"));
-            kit.text(ui, TextRole::Muted, &tr!("Controls which non-default Minecraft version categories appear in version pickers."));
-            toggles(
-                ui,
-                kit,
-                &mut state.config,
-                &[
-                    ToggleSettingId::SnapshotsAndBetasEnabled,
-                    ToggleSettingId::AlphaVersionsEnabled,
-                    ToggleSettingId::ExperimentalVersionsEnabled,
-                ],
-            );
-            let mut key = state.config.curseforge_api_key().to_owned();
-            if kit.text_setting(
-            ui,
-            "settings::curseforge-key",
-            &tr!("CurseForge API Key"),
-            Some(&tr!("Required for CurseForge modpack zip imports. Overrides VERTEX_CURSEFORGE_API_KEY/CURSEFORGE_API_KEY and enables CurseForge browsing/download metadata.")),
-            &mut key,
-            "",
-            false,
-        ) {
-            *state.config.curseforge_api_key_mut() = key;
-        }
-        },
+        |ui, kit| minecraft(ui, kit, state),
     );
     section(
         ui,
@@ -295,32 +187,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         "logging",
         &tr!("Logging"),
         &tr!("How much the console shows. The console keeps its recent history, so choosing a more verbose level also shows lines that were hidden when they were logged."),
-        |ui, kit| {
-            if let Some(level) = kit.choice_setting(
-                ui,
-                "settings::vertex-log-level",
-                &tr!("Vertex Log Level"),
-                Some(&tr!("The least severe line shown in Vertex's own console. Debug lines are always kept; trace lines (the engine's progress and timings) are only kept while Trace is chosen. Default: Info.")),
-                state.config.console_log_level(),
-                &config::ConsoleLogLevel::ALL,
-                |level| level.label().to_owned(),
-            ) {
-                state.config.set_console_log_level(level);
-                apply_log_levels(&state.config);
-            }
-            if let Some(level) = kit.choice_setting(
-                ui,
-                "settings::game-log-level",
-                &tr!("Game Log Level"),
-                Some(&tr!("The least severe line shown in a game's console. Default: Info.")),
-                state.config.game_console_log_level(),
-                &config::ConsoleLogLevel::ALL,
-                |level| level.label().to_owned(),
-            ) {
-                state.config.set_game_console_log_level(level);
-                apply_log_levels(&state.config);
-            }
-        },
+        |ui, kit| logging(ui, kit, state),
     );
     section(
         ui,
@@ -361,28 +228,180 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         "debug",
         &tr!("Debug"),
         &tr!("Live performance readouts and the layout inspector, drawn over the launcher."),
-        |ui, kit| {
-            toggles(
-                ui,
-                kit,
-                &mut state.config,
-                &[ToggleSettingId::DebugFpsCounter, ToggleSettingId::DebugFramegraph],
-            );
-            let mut shortcut = state.config.layout_inspector_shortcut();
-            if kit.toggle_setting(
-                ui,
-                "settings::layout-inspector-shortcut",
-                &tr!("Layout Inspector Shortcut"),
-                Some(&tr!("Lets Ctrl+Shift+D open and close the layout inspector: a panel on the right of the launcher that lists every element with its id, size and settings, highlighting the one under the pointer. The interface is laid out narrower by the panel's width while it is open. For development. Default: Off.")),
-                &mut shortcut,
-            ) {
-                state.config.set_layout_inspector_shortcut(shortcut);
-            }
-        },
+        |ui, kit| debug(ui, kit, state),
     );
     info_section(ui, kit);
     if SHOWN.with(|shown| shown.get()) == 0 {
         kit.text(ui, TextRole::Muted, &tr!("No settings match your search."));
+    }
+}
+
+/// Notes a change to a graphics setting and keeps the adapter list refreshing for a few seconds after it, since the
+/// engine finishes switching a moment later. Returns whether the list is refreshing.
+fn track_graphics_changes(state: &mut AppState) -> bool {
+    let signature = (
+        state.config.graphics_api_preference(),
+        state.config.graphics_adapter_explicit_hash().unwrap_or(0),
+        state.config.graphics_adapter_profile() as u8 + 16 * state.config.graphics_adapter_preference_type() as u8,
+    );
+    if state.settings.graphics_signature != Some(signature) {
+        // The first time through this only sets the baseline; later it means the user changed a graphics setting.
+        if state.settings.graphics_signature.is_some() {
+            state.settings.graphics_refresh_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
+        }
+        state.settings.graphics_signature = Some(signature);
+    }
+    let refreshing = state.settings.graphics_refresh_until.is_some_and(|until| std::time::Instant::now() < until);
+    if !refreshing {
+        state.settings.graphics_refresh_until = None;
+    }
+    refreshing
+}
+
+/// Reads the engine's adapters: the active one goes to the System section, and the first read fills the picker.
+fn refresh_adapters(ui: &mut Ui<'_>, state: &mut AppState) {
+    let adapters = ui.engine().available_adapters();
+    // The GPU the engine is running on, for the System section.
+    if let Some((adapter, offer)) = adapters.iter().find_map(|adapter| {
+        adapter
+            .backends
+            .iter()
+            .find(|offer| offer.active)
+            .map(|offer| (adapter, offer))
+    }) {
+        super::super::super::app_metadata::record_graphics_adapter(
+            &adapter.name,
+            &active_api_label(offer),
+            &adapter.vendor,
+            &offer.driver_version,
+        );
+    }
+    if state.settings.adapters.is_none() {
+        state.settings.adapters = Some(
+            adapters
+                .into_iter()
+                .map(|adapter| (adapter.name, adapter_hash(&adapter.stable_id)))
+                .collect(),
+        );
+    }
+}
+
+/// Sandbox editor and its self-test.
+fn game_sandbox(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
+    let mut settings = state.config.sandbox().clone();
+    if super::sandbox_ui::editor(ui, kit, "settings::sandbox", &mut settings) {
+        state.config.set_sandbox(settings.clone());
+    }
+    super::sandbox_ui::self_test_panel(ui, kit, "settings::sandbox", &settings);
+}
+
+/// Notification expiry, fade and easing.
+fn notifications(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
+    toggles(
+        ui,
+        kit,
+        &mut state.config,
+        &[ToggleSettingId::NotificationExpiryBarsEmptyLeft],
+    );
+    floats(
+        ui,
+        kit,
+        &mut state.config,
+        &[FloatSettingId::NotificationFadeOutSeconds],
+    );
+    if let Some(easing) = kit.choice_setting(
+        ui,
+        "settings::notification-easing",
+        &tr!("Notification Fade Out Easing"),
+        Some(&tr!("The curve of the fade-out animation. Linear fades at a constant rate; Cubic and Exponential ease in, out, or both, and the Exponential curves are the most abrupt. Changes apply immediately. Default: Cubic In/Out.")),
+        state.config.notification_easing(),
+        &NotificationEasing::ALL,
+        |easing| easing.label().to_owned(),
+    ) {
+        state.config.set_notification_easing(easing);
+    }
+    if kit.neutral_button(ui, "settings::test-notification", &tr!("Test notification")) {
+        notification::emit(
+            notification::Severity::Info,
+            tr!("Settings"),
+            tr!("This is a test notification."),
+        );
+    }
+}
+
+/// Version groups and the CurseForge key.
+fn minecraft(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
+    kit.text(ui, TextRole::Heading, &tr!("Minecraft Version Groups"));
+    kit.text(ui, TextRole::Muted, &tr!("Controls which non-default Minecraft version categories appear in version pickers."));
+    toggles(
+        ui,
+        kit,
+        &mut state.config,
+        &[
+            ToggleSettingId::SnapshotsAndBetasEnabled,
+            ToggleSettingId::AlphaVersionsEnabled,
+            ToggleSettingId::ExperimentalVersionsEnabled,
+        ],
+    );
+    let mut key = state.config.curseforge_api_key().to_owned();
+    if kit.text_setting(
+        ui,
+        "settings::curseforge-key",
+        &tr!("CurseForge API Key"),
+        Some(&tr!("Required for CurseForge modpack zip imports. Overrides VERTEX_CURSEFORGE_API_KEY/CURSEFORGE_API_KEY and enables CurseForge browsing/download metadata.")),
+        &mut key,
+        "",
+        false,
+    ) {
+        *state.config.curseforge_api_key_mut() = key;
+    }
+}
+
+/// Console log levels.
+fn logging(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
+    if let Some(level) = kit.choice_setting(
+        ui,
+        "settings::vertex-log-level",
+        &tr!("Vertex Log Level"),
+        Some(&tr!("The least severe line shown in Vertex's own console. Debug lines are always kept; trace lines (the engine's progress and timings) are only kept while Trace is chosen. Default: Info.")),
+        state.config.console_log_level(),
+        &config::ConsoleLogLevel::ALL,
+        |level| level.label().to_owned(),
+    ) {
+        state.config.set_console_log_level(level);
+        apply_log_levels(&state.config);
+    }
+    if let Some(level) = kit.choice_setting(
+        ui,
+        "settings::game-log-level",
+        &tr!("Game Log Level"),
+        Some(&tr!("The least severe line shown in a game's console. Default: Info.")),
+        state.config.game_console_log_level(),
+        &config::ConsoleLogLevel::ALL,
+        |level| level.label().to_owned(),
+    ) {
+        state.config.set_game_console_log_level(level);
+        apply_log_levels(&state.config);
+    }
+}
+
+/// Debug readouts and the layout inspector shortcut.
+fn debug(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
+    toggles(
+        ui,
+        kit,
+        &mut state.config,
+        &[ToggleSettingId::DebugFpsCounter, ToggleSettingId::DebugFramegraph],
+    );
+    let mut shortcut = state.config.layout_inspector_shortcut();
+    if kit.toggle_setting(
+        ui,
+        "settings::layout-inspector-shortcut",
+        &tr!("Layout Inspector Shortcut"),
+        Some(&tr!("Lets Ctrl+Shift+D open and close the layout inspector: a panel on the right of the launcher that lists every element with its id, size and settings, highlighting the one under the pointer. The interface is laid out narrower by the panel's width while it is open. For development. Default: Off.")),
+        &mut shortcut,
+    ) {
+        state.config.set_layout_inspector_shortcut(shortcut);
     }
 }
 
@@ -987,13 +1006,7 @@ fn appearance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
     {
         state.config.set_theme_id(theme.id.clone());
     }
-    if kit.button(
-        ui,
-        "settings::theme-export",
-        &tr!("Export theme as JSON"),
-        ButtonKind::Neutral,
-        true,
-    ) {
+    if kit.neutral_button(ui, "settings::theme-export", &tr!("Export theme as JSON")) {
         export_theme(&state.theme);
     }
     kit.tooltip(
@@ -1400,13 +1413,7 @@ fn typography_body(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
                 .and_then(|i| emoji_names.get(i))
                 .map(|name| (*name).to_owned());
         }
-        if kit.button(
-            ui,
-            &format!("settings::type::{slug}::reset"),
-            &tr!("Reset to default"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, &format!("settings::type::{slug}::reset"), &tr!("Reset to default")) {
             state.config.typography_mut().reset(role);
         } else if next != current {
             state
@@ -2402,13 +2409,7 @@ pub fn confirm_insecure_storage(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppS
             let _row = kit.row(ui, kit::SPACE_SM);
             kit.fill(ui);
             // Cancel is the prominent action, so a stray click never enables this.
-            cancelled = kit.button(
-                ui,
-                "settings-insecure::cancel",
-                &tr!("Cancel"),
-                ButtonKind::Primary,
-                true,
-            );
+            cancelled = kit.primary_button(ui, "settings-insecure::cancel", &tr!("Cancel"));
             confirmed = kit.button(
                 ui,
                 "settings-insecure::confirm",

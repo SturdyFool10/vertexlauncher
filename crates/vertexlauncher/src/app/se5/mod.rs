@@ -23,6 +23,9 @@ mod images;
 mod kit;
 mod markdown;
 mod mc_text;
+mod persistence;
+mod saver;
+mod theme_watch;
 mod link_profile;
 mod screens;
 mod toasts;
@@ -66,6 +69,8 @@ use super::obs_detection::{ObsChange, ObsWatcher};
 
 use self::fonts::{FontOptions, FontSignature};
 use self::kit::Kit;
+use self::persistence::{ExitSnapshot, Persistence};
+use self::theme_watch::ThemeWatch;
 
 /// Starts the SE5 front end and runs it until the window closes.
 pub(super) fn run(config_state: LoadConfigResult) -> ExitCode {
@@ -206,63 +211,6 @@ pub enum Dialog {
     ManageEntry,
 }
 
-/// Background saves of the config and instance store: at most one write in flight, the newest state wins.
-struct Saver<T: Clone + Send + 'static> {
-    pending: Option<T>,
-    in_flight: bool,
-    results: launcher_runtime::WorkerChannel<Result<(), String>>,
-    what: &'static str,
-    save: fn(&T) -> Result<(), String>,
-}
-
-impl<T: Clone + Send + 'static> Saver<T> {
-    fn new(what: &'static str, save: fn(&T) -> Result<(), String>) -> Self {
-        Self {
-            pending: None,
-            in_flight: false,
-            results: Default::default(),
-            what,
-            save,
-        }
-    }
-
-    fn queue(&mut self, value: &T) {
-        self.pending = Some(value.clone());
-        self.start();
-    }
-
-    fn start(&mut self) {
-        if self.in_flight {
-            return;
-        }
-        let Some(value) = self.pending.take() else {
-            return;
-        };
-        let tx = self.results.sender();
-        let save = self.save;
-        self.in_flight = true;
-        launcher_runtime::spawn_blocking_detached(move || {
-            let _ = tx.send(save(&value));
-        });
-    }
-
-    fn poll(&mut self) {
-        let drained = self.results.drain();
-        if drained.disconnected {
-            self.in_flight = false;
-        }
-        for result in drained.items {
-            self.in_flight = false;
-            if let Err(err) = result {
-                tracing::error!(target: "vertexlauncher/se5/save", "Failed to save {}: {err}", self.what);
-                notification::error!("save", "Failed to save {what}: {err}", what = self.what, err = err);
-            }
-        }
-        self.start();
-    }
-
-}
-
 /// Everything the screens read and change. Plain data; the draw closure owns it.
 pub struct AppState {
     pub config: Config,
@@ -315,27 +263,15 @@ pub struct AppState {
     pub sign_in_running: bool,
     pub started: Instant,
     font_scan: Option<mpsc::Receiver<FontOptions>>,
-    /// Themes-folder fingerprint and when it was last checked, for live theme reload.
-    theme_watch: (u64, std::time::Instant),
-    /// Folder fingerprints computed off the UI thread, and whether one is being computed.
-    theme_scan: launcher_runtime::WorkerChannel<(u64, Option<ThemeCatalog>)>,
-    theme_scan_in_flight: bool,
+    /// Live theme reload.
+    theme_watch: ThemeWatch,
     applied_font: Option<FontSignature>,
-    /// The config last handed to the engine appliers.
-    submitted: Config,
-    /// The config before that; a failed apply restores the failed domain's fields from it.
-    before_submit: Config,
-    saved_instances: InstanceStore,
-    config_saver: Saver<Config>,
-    store_saver: Saver<InstanceStore>,
+    persistence: Persistence,
     initial_install: launcher_runtime::WorkerChannel<InitialInstanceInstallResult>,
     /// Screenshot files read for the clipboard: (is PNG, bytes or error).
     image_copies: launcher_runtime::WorkerChannel<Result<Vec<u8>, String>>,
     discord: DiscordPresenceManager,
     obs: ObsWatcher,
-    /// The latest config and instances, written synchronously once the window closes so a background save that the
-    /// exit cut short cannot lose them.
-    exit_snapshot: Arc<Mutex<Option<(Config, InstanceStore)>>>,
 }
 
 impl AppState {
@@ -376,12 +312,12 @@ impl AppState {
         };
         match kind {
             ExportKind::Pack | ExportKind::Patch => {
-                session.state.export_vtmpack_patch_mode = kind == ExportKind::Patch;
-                session.state.show_export_vtmpack_modal = true;
+                session.state.vtmpack_export.patch_mode = kind == ExportKind::Patch;
+                session.state.vtmpack_export.show_modal = true;
                 self.dialog = Some(Dialog::ExportPack(id.to_owned()));
             }
             ExportKind::Server => {
-                session.state.show_export_server_modal = true;
+                session.state.server_export.show_modal = true;
                 self.dialog = Some(Dialog::ExportServer(id.to_owned()));
             }
         }
@@ -446,8 +382,7 @@ impl AppState {
         launcher_ui::screens::content_browser_api::pump_background(&mut self.content);
         self.poll_initial_installs();
         self.poll_finished_processes();
-        self.config_saver.poll();
-        self.store_saver.poll();
+        self.persistence.poll();
         if let Some(rx) = &self.font_scan
             && let Ok(options) = rx.try_recv()
         {
@@ -476,31 +411,9 @@ impl AppState {
 
     /// Picks up theme files added, edited or removed while the launcher runs.
     fn poll_themes(&mut self) {
-        const INTERVAL: Duration = Duration::from_secs(1);
-        let elapsed = self.theme_watch.1.elapsed();
-        if elapsed < INTERVAL {
-            return;
-        }
-        self.theme_watch.1 = std::time::Instant::now();
-        // The folder is looked at on a worker; the UI only ever reads the answer.
-        let results = self.theme_scan.drain();
-        if let Some((signature, catalog)) = results.items.into_iter().last() {
-            self.theme_scan_in_flight = false;
-            if let Some(catalog) = catalog {
-                self.theme_watch.0 = signature;
-                self.theme_catalog = catalog;
-                self.sync_theme();
-            }
-        }
-        if !self.theme_scan_in_flight {
-            self.theme_scan_in_flight = true;
-            let tx = self.theme_scan.sender();
-            let known = self.theme_watch.0;
-            launcher_runtime::spawn_blocking_detached(move || {
-                let signature = ThemeCatalog::directory_signature();
-                let catalog = (signature != known).then(ThemeCatalog::load);
-                let _ = tx.send((signature, catalog));
-            });
+        if let Some(catalog) = self.theme_watch.poll() {
+            self.theme_catalog = catalog;
+            self.sync_theme();
         }
     }
 
@@ -671,46 +584,53 @@ impl AppState {
 
     /// Saves and applies config changes, saves instance-store changes, and keeps selection valid.
     fn commit(&mut self, bridge: &SettingsBridge) {
+        self.commit_config(bridge);
+        self.commit_instances();
+        self.persistence.publish_exit_snapshot(&self.config, &self.instances);
+        self.update_presence();
+    }
+
+    fn commit_config(&mut self, bridge: &SettingsBridge) {
         self.config.normalize();
-        if self.config != self.submitted {
-            if self.config.theme_id() != self.submitted.theme_id() {
+        if self.persistence.config_changed(&self.config) {
+            if self.config.theme_id() != self.persistence.submitted().theme_id() {
                 self.sync_theme();
             }
-            if self.config.curseforge_api_key() != self.submitted.curseforge_api_key() {
+            if self.config.curseforge_api_key() != self.persistence.submitted().curseforge_api_key() {
                 apply_curseforge_key(&self.config);
             }
             bridge.submit(self.config.clone());
-            self.config_saver.queue(&self.config);
-            self.before_submit = std::mem::replace(&mut self.submitted, self.config.clone());
+            self.persistence.accept_config(&self.config);
         }
         for (domain, result) in bridge.take_results() {
             self.report_apply(domain, result, bridge);
         }
+    }
 
+    fn commit_instances(&mut self) {
         self.instances.normalize();
-        if self.instances != self.saved_instances {
-            if self
-                .selected_instance_id
-                .as_deref()
-                .is_some_and(|id| self.instances.find(id).is_none())
-            {
-                self.selected_instance_id = self.instances.instances.first().map(|i| i.id.clone());
-                if self.selected_instance_id.is_none() && self.screen == AppScreen::Instance {
-                    self.screen = AppScreen::Library;
-                }
-            }
-            self.store_saver.queue(&self.instances);
-            self.saved_instances = self.instances.clone();
+        if self.persistence.instances_changed(&self.instances) {
+            self.keep_selection_valid();
+            self.persistence.accept_instances(&self.instances);
         }
-        if let Ok(mut snapshot) = self.exit_snapshot.lock() {
-            let stale = snapshot
-                .as_ref()
-                .is_none_or(|(config, store)| *config != self.config || *store != self.instances);
-            if stale {
-                *snapshot = Some((self.config.clone(), self.instances.clone()));
-            }
-        }
+    }
 
+    /// Selects the first instance when the selected one is gone, and leaves its screen if none remain.
+    fn keep_selection_valid(&mut self) {
+        let gone = self
+            .selected_instance_id
+            .as_deref()
+            .is_some_and(|id| self.instances.find(id).is_none());
+        if !gone {
+            return;
+        }
+        self.selected_instance_id = self.instances.instances.first().map(|i| i.id.clone());
+        if self.selected_instance_id.is_none() && self.screen == AppScreen::Instance {
+            self.screen = AppScreen::Library;
+        }
+    }
+
+    fn update_presence(&mut self) {
         let presence = MenuPresenceContext::Screen(self.screen);
         let root = self.installations_root();
         self.discord.update(
@@ -738,11 +658,10 @@ impl AppState {
             Applied::Failed(reason) => {
                 notification::error!("settings", "Could not apply the {what}; the previous choice is back: {reason}", what = what, reason = reason);
                 // The engine kept running on the previous values; put them back in the config so it matches.
-                let previous = self.before_submit.clone();
+                let previous = self.persistence.previous().clone();
                 restore_domain(&mut self.config, &previous, domain);
-                self.submitted = self.config.clone();
                 bridge.submit(self.config.clone());
-                self.config_saver.queue(&self.config);
+                self.persistence.reset_config(&self.config);
             }
         }
     }
@@ -832,7 +751,7 @@ impl App {
         config: Config,
         first_run_format: Option<ConfigFormat>,
         bridge: Arc<SettingsBridge>,
-        exit_snapshot: Arc<Mutex<Option<(Config, InstanceStore)>>>,
+        exit_snapshot: ExitSnapshot,
     ) -> Self {
         for problem in vertex_i18n::load_user_languages() {
             tracing::warn!(target: "vertexlauncher/i18n", "Skipped language file {}: {}", problem.path.display(), problem.message);
@@ -865,9 +784,7 @@ impl App {
             .map(|instance| instance.id.clone());
         let lazy_account_refresh = config.lazy_account_refresh();
         let state = AppState {
-            submitted: config.clone(),
-            before_submit: config.clone(),
-            saved_instances: instances.clone(),
+            persistence: Persistence::new(&config, &instances, exit_snapshot),
             config,
             theme_catalog,
             theme,
@@ -913,24 +830,12 @@ impl App {
             sign_in_running: false,
             started: Instant::now(),
             font_scan: Some(FontOptions::scan()),
-            theme_watch: (
-                ThemeCatalog::directory_signature(),
-                std::time::Instant::now(),
-            ),
-            theme_scan: Default::default(),
-            theme_scan_in_flight: false,
+            theme_watch: ThemeWatch::new(),
             applied_font: None,
-            config_saver: Saver::new("settings", |config| {
-                config::save_config(config).map_err(|err| err.to_string())
-            }),
-            store_saver: Saver::new("instances", |store| {
-                instances::save_store(store).map_err(|err| err.to_string())
-            }),
             initial_install: Default::default(),
             image_copies: Default::default(),
             discord: DiscordPresenceManager::default(),
             obs: ObsWatcher::spawn(obs_enabled),
-            exit_snapshot,
         };
         Self {
             state,

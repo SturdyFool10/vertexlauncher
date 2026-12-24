@@ -304,13 +304,7 @@ pub fn render(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         if kit.button(ui, "library::import", &tr!("Import"), ButtonKind::Neutral, true) {
             state.open_import_dialog();
         }
-        if kit.button(
-            ui,
-            "library::create",
-            &tr!("Create instance"),
-            ButtonKind::Primary,
-            true,
-        ) {
+        if kit.primary_button(ui, "library::create", &tr!("Create instance")) {
             state.dialog = Some(Dialog::CreateInstance);
         }
     }
@@ -417,13 +411,7 @@ fn card(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, instance: &Instanc
             );
             launch_button(ui, kit, state, instance, &format!("{id}::launch"));
             kit.fill(ui);
-            if kit.button(
-                ui,
-                &format!("{id}::folder"),
-                &tr!("Folder"),
-                ButtonKind::Neutral,
-                true,
-            ) {
+            if kit.neutral_button(ui, &format!("{id}::folder"), &tr!("Folder")) {
                 open_folder(state, &instance.id);
             }
             // The folder cannot be deleted while something is using it; hovering says why.

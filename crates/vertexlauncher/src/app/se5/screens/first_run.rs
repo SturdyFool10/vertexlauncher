@@ -5,7 +5,7 @@ use config::{ConfigFormat, create_default_config};
 use vertex_shell::sturdy::ui::{Sizing, TextStyle, TextWrap, Ui};
 use vertex_shell::sturdy::ui_kit::ModalStyle;
 
-use super::super::kit::{self, ButtonKind, Kit, TextRole};
+use super::super::kit::{self, Kit, TextRole};
 use super::super::{AppState, Dialog};
 
 const FORMATS: [ConfigFormat; 2] = [ConfigFormat::Json, ConfigFormat::Toml];
@@ -48,13 +48,7 @@ pub fn config_format(
         }
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        create = kit.button(
-            ui,
-            "first-run::format::create",
-            &tr!("Create settings file"),
-            ButtonKind::Primary,
-            true,
-        );
+        create = kit.primary_button(ui, "first-run::format::create", &tr!("Create settings file"));
     });
     if choice != selected {
         state.dialog = Some(Dialog::ConfigFormat(choice));

@@ -334,26 +334,14 @@ pub fn detail(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
     let _scroll = kit.scroll(ui, "discover-detail::scroll", kit::SPACE_LG, kit::SPACE_XL);
     let Some(view) = api::detail(&state.discover) else {
         kit.text_wrapped(ui, TextRole::Muted, &tr!("No modpack selected."));
-        if kit.button(
-            ui,
-            "discover-detail::back",
-            &tr!("Back to Discover"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "discover-detail::back", &tr!("Back to Discover")) {
             state.open(AppScreen::Discover);
         }
         return;
     };
     {
         let _row = kit.row(ui, kit::SPACE_SM);
-        if kit.button(
-            ui,
-            "discover-detail::back",
-            &tr!("Back to Discover"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "discover-detail::back", &tr!("Back to Discover")) {
             state.open(AppScreen::Discover);
         }
         if view.sources.len() > 1
@@ -416,13 +404,7 @@ pub fn detail(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
             },
         );
         if let Some(url) = &view.project_url
-            && kit.button(
-                ui,
-                "discover-detail::project",
-                &tr!("Open project page"),
-                ButtonKind::Neutral,
-                true,
-            )
+            && kit.neutral_button(ui, "discover-detail::project", &tr!("Open project page"))
             && let Err(err) = launcher_ui::desktop::open_url(url)
         {
             launcher_ui::notification::error!("discover", "Could not open the browser: {err}", err = err);

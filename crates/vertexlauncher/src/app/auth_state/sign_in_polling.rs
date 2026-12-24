@@ -24,7 +24,9 @@ impl AuthState {
                     AuthFlowEvent::Completed(account) => {
                         self.failed_account_errors
                             .remove(&account.minecraft_profile.id);
+                        let before = self.profiles_snapshot();
                         self.accounts_state.upsert_and_activate(account);
+                        self.announce_new_capes(before);
                         self.sync_account_avatar_cache();
                         self.rebuild_active_avatar_png();
                         self.status = AuthUiStatus::Idle;
@@ -100,7 +102,9 @@ impl AuthState {
                     LoginEvent::Completed(account) => {
                         self.failed_account_errors
                             .remove(&account.minecraft_profile.id);
+                        let before = self.profiles_snapshot();
                         self.accounts_state.upsert_and_activate(account);
+                        self.announce_new_capes(before);
                         self.sync_account_avatar_cache();
                         self.rebuild_active_avatar_png();
                         self.status = AuthUiStatus::Idle;

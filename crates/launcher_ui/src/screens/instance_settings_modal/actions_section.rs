@@ -34,11 +34,11 @@ pub(super) fn prepare_move_instance_modal(
     if let Some(instance) = instances.find(instance_id) {
         let installations_root = config.minecraft_installations_root_path().to_path_buf();
         let current_root = instances::instance_root_path(&installations_root, instance);
-        state.move_instance_dest_input = current_root.display().to_string();
+        state.moving.dest_input = current_root.display().to_string();
     } else {
-        state.move_instance_dest_input = String::new();
+        state.moving.dest_input = String::new();
     }
-    state.move_instance_dest_valid = false;
-    state.move_instance_dest_error = None;
-    state.show_move_instance_modal = true;
+    state.moving.dest_valid = false;
+    state.moving.dest_error = None;
+    state.moving.show_modal = true;
 }

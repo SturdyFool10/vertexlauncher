@@ -26,16 +26,14 @@ pub fn dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> bool {
     // Pickers report here; a finished one fills in the path and inspects it.
     if let Some(path) = state
         .file_dialogs
-        .take(FILE_SLOT)
-        .and_then(|paths| paths.into_iter().next())
+        .take_first(FILE_SLOT)
     {
         state.flows.import.package_path = path;
         load_preview_from_state(&mut state.flows.import);
     }
     if let Some(path) = state
         .file_dialogs
-        .take(FOLDER_SLOT)
-        .and_then(|paths| paths.into_iter().next())
+        .take_first(FOLDER_SLOT)
     {
         state.flows.import.launcher_path = path;
         load_preview_from_state(&mut state.flows.import);
@@ -98,20 +96,8 @@ pub fn dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> bool {
                     import.error = None;
                 }
                 let _row = kit.row(ui, kit::SPACE_SM);
-                pick_file = kit.button(
-                    ui,
-                    "import::choose-file",
-                    &tr!("Choose manifest"),
-                    ButtonKind::Neutral,
-                    true,
-                );
-                if kit.button(
-                    ui,
-                    "import::inspect-file",
-                    &tr!("Inspect manifest"),
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                pick_file = kit.neutral_button(ui, "import::choose-file", &tr!("Choose manifest"));
+                if kit.neutral_button(ui, "import::inspect-file", &tr!("Inspect manifest")) {
                     load_preview_from_state(import);
                 }
                 drop(_row);
@@ -177,20 +163,8 @@ pub fn dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> bool {
                     import.error = None;
                 }
                 let _row = kit.row(ui, kit::SPACE_SM);
-                pick_folder = kit.button(
-                    ui,
-                    "import::choose-folder",
-                    &tr!("Choose folder"),
-                    ButtonKind::Neutral,
-                    true,
-                );
-                if kit.button(
-                    ui,
-                    "import::inspect-folder",
-                    &tr!("Inspect folder"),
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                pick_folder = kit.neutral_button(ui, "import::choose-folder", &tr!("Choose folder"));
+                if kit.neutral_button(ui, "import::inspect-folder", &tr!("Inspect folder")) {
                     load_preview_from_state(import);
                 }
             }
@@ -421,13 +395,7 @@ pub fn manual_download_dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppSta
                     TextRole::Small,
                     &tr!("CurseForge project {project_id}, file {file_id}", project_id = requirement.project_id, file_id = requirement.file_id),
                 );
-                if kit.button(
-                    ui,
-                    &format!("curseforge-manual::page::{}", requirement.file_id),
-                    &tr!("Open CurseForge file page"),
-                    ButtonKind::Neutral,
-                    true,
-                ) && let Err(err) =
+                if kit.neutral_button(ui, &format!("curseforge-manual::page::{}", requirement.file_id), &tr!("Open CurseForge file page")) && let Err(err) =
                     launcher_ui::desktop::open_url(requirement.download_page_url.as_str())
                 {
                     launcher_ui::notification::error!("curseforge", "Could not open the browser: {err}", err = err);
@@ -445,23 +413,11 @@ pub fn manual_download_dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppSta
             );
         }
         let _row = kit.row(ui, kit::SPACE_SM);
-        if kit.button(
-            ui,
-            "curseforge-manual::folder",
-            &tr!("Open downloads folder"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "curseforge-manual::folder", &tr!("Open downloads folder")) {
             open_folder = true;
         }
         kit.fill(ui);
-        if kit.button(
-            ui,
-            "curseforge-manual::cancel",
-            &cancel_label,
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "curseforge-manual::cancel", &cancel_label) {
             cancel = true;
         }
     });

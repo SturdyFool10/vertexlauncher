@@ -66,22 +66,10 @@ pub fn viewer(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, path: &Path)
             .unwrap_or_default();
         kit.text(ui, TextRole::Small, &name);
         let _row = kit.row(ui, kit::SPACE_SM);
-        if kit.button(
-            ui,
-            "screenshot-viewer::copy",
-            &tr!("Copy"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "screenshot-viewer::copy", &tr!("Copy")) {
             app_commands::push(AppCommand::CopyImage(path.to_path_buf()));
         }
-        if kit.button(
-            ui,
-            "screenshot-viewer::folder",
-            &tr!("Show in folder"),
-            ButtonKind::Neutral,
-            true,
-        ) && let Some(parent) = path.parent()
+        if kit.neutral_button(ui, "screenshot-viewer::folder", &tr!("Show in folder")) && let Some(parent) = path.parent()
             && let Err(err) = launcher_ui::desktop::open_in_file_manager(parent)
         {
             launcher_ui::notification::error!("screenshots", "Failed to open the folder: {err}", err = err);
@@ -96,13 +84,7 @@ pub fn viewer(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, path: &Path)
         ) {
             delete = true;
         }
-        if kit.button(
-            ui,
-            "screenshot-viewer::close",
-            &tr!("Close"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "screenshot-viewer::close", &tr!("Close")) {
             close = true;
         }
     });

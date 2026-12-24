@@ -8,10 +8,11 @@ use crate::constants::{
     ACCOUNT_CACHE_APP_DIR, ACCOUNT_CACHE_FILENAME, LEGACY_ACCOUNT_CACHE_APP_DIR,
     LEGACY_ACCOUNT_CACHE_PATH,
 };
+use crate::announced_capes;
 use crate::error::AuthError;
 use crate::secret_store::{self, RefreshTokenLoadResult};
 use crate::types::RefreshTokenState;
-use crate::{CachedAccount, CachedAccountsState};
+use crate::{CachedAccount, CachedAccountsState, MinecraftProfileState};
 
 enum AccountsStateLocation {
     Disk,
@@ -57,7 +58,12 @@ pub(crate) fn load_cached_accounts() -> Result<CachedAccountsState, AuthError> {
 
 pub(crate) fn save_cached_accounts(state: &CachedAccountsState) -> Result<(), AuthError> {
     let path = account_cache_path();
-    let previous_profile_ids = load_cached_profile_ids_from_persisted_storage(&path)?;
+    let previous_profiles = load_persisted_profiles(&path)?;
+    let previous_profile_ids: Vec<String> = previous_profiles.iter().map(|profile| profile.id.clone()).collect();
+    // What the accounts had before this write is the baseline for "new capes" until the skin manager records its own.
+    if let Err(err) = announced_capes::seed_announced_capes(&previous_profiles) {
+        tracing::warn!(target: "vertexlauncher/auth/cache", error = %err, "could not seed the announced capes record");
+    }
     let mut normalized = state.clone().normalize();
     let current_profile_ids = normalized
         .accounts
@@ -293,26 +299,32 @@ fn parse_cached_accounts_state(contents: &str) -> Result<CachedAccountsState, Au
 }
 
 fn load_cached_profile_ids_from_persisted_storage(path: &Path) -> Result<Vec<String>, AuthError> {
+    Ok(load_persisted_profiles(path)?
+        .into_iter()
+        .map(|profile| profile.id)
+        .collect())
+}
+
+/// The Minecraft profiles of whatever is stored right now, in either the multi-account or single-account format.
+fn load_persisted_profiles(path: &Path) -> Result<Vec<MinecraftProfileState>, AuthError> {
     let Some((contents, _)) = load_cached_accounts_state_contents(path)? else {
         return Ok(Vec::new());
     };
-    if let Ok(state) = serde_json::from_str::<CachedAccountsState>(&contents) {
-        return Ok(state
+    let profiles = if let Ok(state) = serde_json::from_str::<CachedAccountsState>(&contents) {
+        state
             .accounts
             .into_iter()
-            .map(|account| account.minecraft_profile.id)
-            .filter(|profile_id| !profile_id.trim().is_empty())
-            .collect());
-    }
-
-    if let Ok(account) = serde_json::from_str::<CachedAccount>(&contents) {
-        if account.minecraft_profile.id.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-        return Ok(vec![account.minecraft_profile.id]);
-    }
-
-    Ok(Vec::new())
+            .map(|account| account.minecraft_profile)
+            .collect()
+    } else if let Ok(account) = serde_json::from_str::<CachedAccount>(&contents) {
+        vec![account.minecraft_profile]
+    } else {
+        Vec::new()
+    };
+    Ok(profiles
+        .into_iter()
+        .filter(|profile| !profile.id.trim().is_empty())
+        .collect())
 }
 
 fn sanitize_cached_profile(account: &mut CachedAccount) {

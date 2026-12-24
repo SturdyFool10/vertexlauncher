@@ -14,6 +14,7 @@ use vertex_shell::sturdy::ui::{
 };
 
 use super::AppState;
+use super::super::auth_state::AccountUiEntry;
 use super::icons::Icon;
 use super::images::ImageSource;
 use super::kit::{self, ButtonKind, Kit, TextRole};
@@ -49,6 +50,13 @@ fn vec4(color: Color32) -> Vec4 {
         f32::from(color.b()) / 255.0,
         1.0,
     )
+}
+
+/// How this frame's menu is drawn: names are hidden in streamer mode, and sign-in is locked while one is running.
+#[derive(Clone, Copy)]
+struct MenuMode {
+    streamer: bool,
+    busy: bool,
 }
 
 /// What the account menu was asked to do this frame.
@@ -89,6 +97,7 @@ pub fn account_menu(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, anchor
     let status = state.auth.status_message().map(std::borrow::Cow::into_owned);
     let busy = state.auth.auth_busy();
     let pending = pending_auth_label(state);
+    let mode = MenuMode { streamer, busy };
     let name = state.auth.display_name().map(str::to_owned);
     let mut actions = MenuActions::default();
     let mut view = std::mem::take(&mut state.accounts_view);
@@ -118,21 +127,7 @@ pub fn account_menu(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, anchor
                 ),
             );
             // Header.
-            match &name {
-                Some(name) => {
-                    let active_id = entries
-                        .iter()
-                        .find(|entry| entry.is_active)
-                        .map_or("", |entry| entry.profile_id.as_str());
-                    kit.account_label(
-                        ui,
-                        TextRole::Strong,
-                        &tr!("Signed in as {account}", account = mention(active_id, name)),
-                        streamer,
-                    );
-                }
-                None => kit.text(ui, TextRole::Strong, &tr!("No Microsoft account signed in")),
-            }
+            account_header(ui, kit, name.as_deref(), &entries, streamer);
             if prompt.is_none()
                 && let Some(status) = &status
             {
@@ -157,160 +152,11 @@ pub fn account_menu(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, anchor
                 );
                 let _list = kit.card(ui, "accounts::list", kit::SPACE_XS);
                 for (index, entry) in entries.iter().enumerate() {
-                    let shown = if streamer {
-                        tr!("Account {number}", number = index + 1).into_owned()
-                    } else {
-                        entry.display_name.clone()
-                    };
-                    let label = if entry.is_active && entry.is_failed {
-                        tr!("{shown} (Failed)", shown = shown).into_owned()
-                    } else if entry.is_active {
-                        tr!("{shown} (Active)", shown = shown).into_owned()
-                    } else {
-                        shown
-                    };
-                    let row_id = format!("{ACCOUNT_MENU_ID}::account::{}", entry.profile_id);
-                    let tint = streamer
-                        .then(|| account_colors::color_for(&entry.profile_id))
-                        .flatten();
-                    let mut open_editor = false;
-                    {
-                        let _row = kit.row(ui, kit::SPACE_XS);
-                        // The account's head, drawn by the engine from its skin (nothing in streamer mode).
-                        if !streamer
-                            && let Some(texture) = entry.skin_url.as_deref().and_then(|url| {
-                                kit.heads.head(&mut ui.engine(), url, UVec2::new(88, 88))
-                            })
-                        {
-                            ui.image(
-                                &ElementDesc::new()
-                                    .id(format!("{ACCOUNT_MENU_ID}::head::{}", entry.profile_id))
-                                    .width(Sizing::Fixed(24.0))
-                                    .height(Sizing::Fixed(24.0))
-                                    .corner_radius(CornerRadius::all(5.0)),
-                                texture,
-                            );
-                        }
-                        if let Some(color) = tint {
-                            // A coloured row: the account's colour behind its name, readable on top.
-                            let ink = vec4(account_colors::contrasting_color(color));
-                            let hovered = ui.hovered(&row_id);
-                            let _bg = ui.element(
-                                &ElementDesc::new()
-                                    .id(row_id.clone())
-                                    .width(Sizing::Grow)
-                                    .height(Sizing::Fixed(kit::CONTROL_HEIGHT))
-                                    .padding(vertex_shell::sturdy::ui::Padding::symmetric(
-                                        kit::SPACE_MD,
-                                        0,
-                                    ))
-                                    .align(ChildAlignment::new(
-                                        vertex_shell::sturdy::ui::AlignX::Left,
-                                        vertex_shell::sturdy::ui::AlignY::Center,
-                                    ))
-                                    .background(vec4(color) * if hovered { 0.9 } else { 1.0 })
-                                    .corner_radius(CornerRadius::all(10.0))
-                                    .border(if entry.is_active {
-                                        Border::all(ink, 2)
-                                    } else {
-                                        Border::default()
-                                    }),
-                            );
-                            kit.text_colored(ui, &label, ink, 1.0);
-                        } else if kit.nav_item_ex(
-                            ui,
-                            &row_id,
-                            Some(Icon::User),
-                            &label,
-                            entry.is_active,
-                            false,
-                        ) {
-                            actions.select = Some(entry.profile_id.clone());
-                        }
-                        if tint.is_some() && kit.clicked(ui, &row_id) {
-                            actions.select = Some(entry.profile_id.clone());
-                        }
-                        if kit.secondary(ui, &row_id).is_some() {
-                            open_editor = true;
-                        }
-                        if entry.is_failed
-                            && kit.button(
-                                ui,
-                                &format!("{ACCOUNT_MENU_ID}::refresh::{}", entry.profile_id),
-                                &tr!("Refresh"),
-                                ButtonKind::Neutral,
-                                !busy,
-                            )
-                        {
-                            actions.refresh = Some(entry.profile_id.clone());
-                        }
-                        if kit.button(
-                            ui,
-                            &format!("{ACCOUNT_MENU_ID}::remove::{}", entry.profile_id),
-                            &tr!("Remove"),
-                            ButtonKind::Neutral,
-                            true,
-                        ) {
-                            actions.remove = Some(entry.profile_id.clone());
-                        }
-                    }
-                    if open_editor {
-                        view.editing = if view.editing.as_deref() == Some(entry.profile_id.as_str())
-                        {
-                            None
-                        } else {
-                            Some(entry.profile_id.clone())
-                        };
-                        view.input.clear();
-                        view.invalid = false;
-                    }
-                    if view.editing.as_deref() == Some(entry.profile_id.as_str())
-                        && color_editor(
-                            ui,
-                            kit,
-                            &entry.profile_id,
-                            &entry.display_name,
-                            streamer,
-                            &mut view,
-                        )
-                    {
-                        view.editing = None;
-                    }
+                    account_row(ui, kit, entry, index, mode, &mut view, &mut actions);
                 }
             }
             kit.separator(ui);
-            if busy {
-                kit.button_sized(
-                    ui,
-                    &format!("{ACCOUNT_MENU_ID}::pending"),
-                    &pending,
-                    ButtonKind::Neutral,
-                    false,
-                    Sizing::Grow,
-                );
-            } else {
-                let _row = kit.row(ui, kit::SPACE_SM);
-                if kit.button_sized(
-                    ui,
-                    &format!("{ACCOUNT_MENU_ID}::browser"),
-                    &tr!("Browser Sign-in"),
-                    ButtonKind::Primary,
-                    true,
-                    Sizing::Grow,
-                ) {
-                    actions.browser = true;
-                }
-                if kit.button_sized(
-                    ui,
-                    &format!("{ACCOUNT_MENU_ID}::device"),
-                    &tr!("Device Code Sign-in"),
-                    ButtonKind::Neutral,
-                    true,
-                    Sizing::Grow,
-                ) {
-                    actions.device_code = true;
-                }
-            }
+            sign_in_buttons(ui, kit, busy, &pending, &mut actions);
         },
     );
     state.account_menu = menu;
@@ -318,6 +164,187 @@ pub fn account_menu(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, anchor
     // While the menu folds away it must not act on clicks.
     if live_frame {
         apply_actions(state, actions);
+    }
+}
+
+/// Who is signed in, as the menu's first line.
+fn account_header(ui: &mut Ui<'_>, kit: &mut Kit, name: Option<&str>, entries: &[AccountUiEntry], streamer: bool) {
+    match name {
+        Some(name) => {
+            let active_id = entries
+                .iter()
+                .find(|entry| entry.is_active)
+                .map_or("", |entry| entry.profile_id.as_str());
+            kit.account_label(
+                ui,
+                TextRole::Strong,
+                &tr!("Signed in as {account}", account = mention(active_id, name)),
+                streamer,
+            );
+        }
+        None => kit.text(ui, TextRole::Strong, &tr!("No Microsoft account signed in")),
+    }
+}
+
+/// One saved account: its head, its name (on its colour when it has one), refresh and remove, and its colour editor.
+fn account_row(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    entry: &AccountUiEntry,
+    index: usize,
+    mode: MenuMode,
+    view: &mut AccountsView,
+    actions: &mut MenuActions,
+) {
+    let shown = if mode.streamer {
+        tr!("Account {number}", number = index + 1).into_owned()
+    } else {
+        entry.display_name.clone()
+    };
+    let label = if entry.is_active && entry.is_failed {
+        tr!("{shown} (Failed)", shown = shown).into_owned()
+    } else if entry.is_active {
+        tr!("{shown} (Active)", shown = shown).into_owned()
+    } else {
+        shown
+    };
+    let row_id = format!("{ACCOUNT_MENU_ID}::account::{}", entry.profile_id);
+    let tint = mode
+        .streamer
+        .then(|| account_colors::color_for(&entry.profile_id))
+        .flatten();
+    let mut open_editor = false;
+    {
+        let _row = kit.row(ui, kit::SPACE_XS);
+        // The account's head, drawn by the engine from its skin (nothing in streamer mode).
+        if !mode.streamer
+            && let Some(texture) = entry.skin_url.as_deref().and_then(|url| {
+                kit.heads.head(&mut ui.engine(), url, UVec2::new(88, 88))
+            })
+        {
+            ui.image(
+                &ElementDesc::new()
+                    .id(format!("{ACCOUNT_MENU_ID}::head::{}", entry.profile_id))
+                    .width(Sizing::Fixed(24.0))
+                    .height(Sizing::Fixed(24.0))
+                    .corner_radius(CornerRadius::all(5.0)),
+                texture,
+            );
+        }
+        if let Some(color) = tint {
+            // A coloured row: the account's colour behind its name, readable on top.
+            let ink = vec4(account_colors::contrasting_color(color));
+            let hovered = ui.hovered(&row_id);
+            let _bg = ui.element(
+                &ElementDesc::new()
+                    .id(row_id.clone())
+                    .width(Sizing::Grow)
+                    .height(Sizing::Fixed(kit::CONTROL_HEIGHT))
+                    .padding(vertex_shell::sturdy::ui::Padding::symmetric(
+                        kit::SPACE_MD,
+                        0,
+                    ))
+                    .align(ChildAlignment::new(
+                        vertex_shell::sturdy::ui::AlignX::Left,
+                        vertex_shell::sturdy::ui::AlignY::Center,
+                    ))
+                    .background(vec4(color) * if hovered { 0.9 } else { 1.0 })
+                    .corner_radius(CornerRadius::all(10.0))
+                    .border(if entry.is_active {
+                        Border::all(ink, 2)
+                    } else {
+                        Border::default()
+                    }),
+            );
+            kit.text_colored(ui, &label, ink, 1.0);
+        } else if kit.nav_item_ex(
+            ui,
+            &row_id,
+            Some(Icon::User),
+            &label,
+            entry.is_active,
+            false,
+        ) {
+            actions.select = Some(entry.profile_id.clone());
+        }
+        if tint.is_some() && kit.clicked(ui, &row_id) {
+            actions.select = Some(entry.profile_id.clone());
+        }
+        if kit.secondary(ui, &row_id).is_some() {
+            open_editor = true;
+        }
+        if entry.is_failed
+            && kit.button(
+                ui,
+                &format!("{ACCOUNT_MENU_ID}::refresh::{}", entry.profile_id),
+                &tr!("Refresh"),
+                ButtonKind::Neutral,
+                !mode.busy,
+            )
+        {
+            actions.refresh = Some(entry.profile_id.clone());
+        }
+        if kit.neutral_button(ui, &format!("{ACCOUNT_MENU_ID}::remove::{}", entry.profile_id), &tr!("Remove")) {
+            actions.remove = Some(entry.profile_id.clone());
+        }
+    }
+    if open_editor {
+        view.editing = if view.editing.as_deref() == Some(entry.profile_id.as_str())
+        {
+            None
+        } else {
+            Some(entry.profile_id.clone())
+        };
+        view.input.clear();
+        view.invalid = false;
+    }
+    if view.editing.as_deref() == Some(entry.profile_id.as_str())
+        && color_editor(
+            ui,
+            kit,
+            &entry.profile_id,
+            &entry.display_name,
+            mode.streamer,
+            view,
+        )
+    {
+        view.editing = None;
+    }
+}
+
+/// The ways to start signing in, or a disabled button saying what is already in progress.
+fn sign_in_buttons(ui: &mut Ui<'_>, kit: &mut Kit, busy: bool, pending: &str, actions: &mut MenuActions) {
+    if busy {
+        kit.button_sized(
+            ui,
+            &format!("{ACCOUNT_MENU_ID}::pending"),
+            pending,
+            ButtonKind::Neutral,
+            false,
+            Sizing::Grow,
+        );
+    } else {
+        let _row = kit.row(ui, kit::SPACE_SM);
+        if kit.button_sized(
+            ui,
+            &format!("{ACCOUNT_MENU_ID}::browser"),
+            &tr!("Browser Sign-in"),
+            ButtonKind::Primary,
+            true,
+            Sizing::Grow,
+        ) {
+            actions.browser = true;
+        }
+        if kit.button_sized(
+            ui,
+            &format!("{ACCOUNT_MENU_ID}::device"),
+            &tr!("Device Code Sign-in"),
+            ButtonKind::Neutral,
+            true,
+            Sizing::Grow,
+        ) {
+            actions.device_code = true;
+        }
     }
 }
 
@@ -388,13 +415,7 @@ fn device_code_section(
                 &prompt.user_code,
                 Sizing::Fixed(220.0),
             );
-            if kit.button(
-                ui,
-                "accounts::copy-user-code",
-                &tr!("Copy code"),
-                ButtonKind::Neutral,
-                true,
-            ) {
+            if kit.neutral_button(ui, "accounts::copy-user-code", &tr!("Copy code")) {
                 launcher_ui::app_commands::push(launcher_ui::app_commands::AppCommand::CopyText(
                     prompt.user_code.clone(),
                 ));
@@ -468,13 +489,7 @@ fn color_editor(
             false,
             Sizing::Fixed(150.0),
         );
-        if kit.button(
-            ui,
-            &format!("accounts::custom-set::{account_id}"),
-            &tr!("Set"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, &format!("accounts::custom-set::{account_id}"), &tr!("Set")) {
             match account_colors::parse_color(&view.input) {
                 Some(color) => {
                     account_colors::set_color(account_id, Some(color));
@@ -497,13 +512,7 @@ fn color_editor(
     ) {
         account_colors::set_color(account_id, None);
     }
-    if kit.button(
-        ui,
-        &format!("accounts::color-done::{account_id}"),
-        &tr!("Done"),
-        ButtonKind::Primary,
-        true,
-    ) {
+    if kit.primary_button(ui, &format!("accounts::color-done::{account_id}"), &tr!("Done")) {
         done = true;
     }
     done
@@ -578,22 +587,10 @@ pub fn sign_in_dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> b
                     },
                 );
                 let _row = kit.row(ui, kit::SPACE_SM);
-                if kit.button(
-                    ui,
-                    "accounts::browser",
-                    &tr!("Browser Sign-in"),
-                    ButtonKind::Primary,
-                    true,
-                ) {
+                if kit.primary_button(ui, "accounts::browser", &tr!("Browser Sign-in")) {
                     actions.browser = true;
                 }
-                if kit.button(
-                    ui,
-                    "accounts::device",
-                    &tr!("Device Code Sign-in"),
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                if kit.neutral_button(ui, "accounts::device", &tr!("Device Code Sign-in")) {
                     actions.device_code = true;
                 }
                 kit.fill(ui);

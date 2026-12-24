@@ -9,6 +9,12 @@ use super::*;
 
 pub use auth::MinecraftSkinVariant as SkinVariant;
 
+/// Congratulates an account on capes it has not been told about yet. For a profile that was just stored by a token
+/// renewal; the skin manager does the same when it loads. Touches files, so call it off the UI thread.
+pub fn announce_new_capes(profile: &auth::MinecraftProfileState) {
+    super::profile_cache::announce_capes_of_stored_profile(profile);
+}
+
 /// Preview options taken from the launcher settings each frame.
 #[derive(Clone, Copy, Debug)]
 pub struct PreviewSettings {
@@ -129,6 +135,20 @@ impl SkinsSession {
     /// Asks for the profile (skin, model and capes) to be fetched again. It starts as soon as nothing else is running.
     pub fn refresh(&mut self) {
         self.state.refresh_on_open_pending = true;
+    }
+
+    /// A [`refresh`](Self::refresh) that also renews the account's session (see [`Self::take_renewal_request`]) and
+    /// reads the profile once more with the new token, so a stale session cannot hide a cape the account owns.
+    pub fn hard_refresh(&mut self) {
+        self.refresh();
+        self.state.renewal_requested = true;
+        self.state.refetch_on_new_token = true;
+    }
+
+    /// Whether [`Self::hard_refresh`] was called since the last time this was asked, once. The app renews the active
+    /// account's session when it is true.
+    pub fn take_renewal_request(&mut self) -> bool {
+        std::mem::take(&mut self.state.renewal_requested)
     }
 
     /// Whether a profile refresh is running. (One that is only waiting to start, for a token or another task, does not

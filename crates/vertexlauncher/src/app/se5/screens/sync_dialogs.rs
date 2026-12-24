@@ -176,13 +176,7 @@ pub fn server_dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> bo
         }
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        cancel = kit.button(
-            ui,
-            "server-sync::cancel",
-            &tr!("Cancel"),
-            ButtonKind::Neutral,
-            true,
-        );
+        cancel = kit.neutral_button(ui, "server-sync::cancel", &tr!("Cancel"));
         save = kit.button(ui, "server-sync::save", &tr!("Save"), ButtonKind::Primary, true);
     });
     if save {

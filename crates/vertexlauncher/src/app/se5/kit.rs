@@ -1265,6 +1265,16 @@ impl Kit {
         self.button_sized(ui, id, label, kind, enabled, Sizing::Fit)
     }
 
+    /// An enabled secondary button, the most common kind.
+    pub fn neutral_button(&mut self, ui: &mut Ui<'_>, id: &str, label: &str) -> bool {
+        self.button(ui, id, label, ButtonKind::Neutral, true)
+    }
+
+    /// An enabled call-to-action button.
+    pub fn primary_button(&mut self, ui: &mut Ui<'_>, id: &str, label: &str) -> bool {
+        self.button(ui, id, label, ButtonKind::Primary, true)
+    }
+
     pub fn button_sized(
         &mut self,
         ui: &mut Ui<'_>,

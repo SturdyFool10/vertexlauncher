@@ -16,7 +16,9 @@ impl AuthState {
                             let active_refresh =
                                 matches!(self.status, AuthUiStatus::RefreshingActiveSession);
                             self.keep_known_access_tokens(&mut renewed);
+                            let before = self.profiles_snapshot();
                             self.apply_accounts_state(renewed, true);
+                            self.announce_new_capes(before);
                             self.refreshed.extend(
                                 self.accounts_state
                                     .accounts
@@ -74,7 +76,9 @@ impl AuthState {
                     match result {
                         Ok(mut renewed) => {
                             self.keep_known_access_tokens(&mut renewed);
+                            let before = self.profiles_snapshot();
                             self.apply_accounts_state(renewed, true);
+                            self.announce_new_capes(before);
                             self.failed_account_errors.remove(&profile_id);
                             self.retain_failed_accounts_for_known_profiles();
                             self.status = AuthUiStatus::Idle;
@@ -110,6 +114,31 @@ impl AuthState {
                 }
             }
         }
+    }
+
+    /// The accounts' profiles as they are now. Take it before a sign-in or renewal replaces them.
+    pub(super) fn profiles_snapshot(&self) -> Vec<auth::MinecraftProfileState> {
+        self.accounts_state
+            .accounts
+            .iter()
+            .map(|account| account.minecraft_profile.clone())
+            .collect()
+    }
+
+    /// A sign-in or renewal stores the profile it just fetched, so a cape gained since the last check is only found by
+    /// comparing against what the accounts were last told. `before` (see [`Self::profiles_snapshot`]) seeds that
+    /// record for accounts that have none, since a sign-in is saved later than this runs. The files are read off the UI
+    /// thread.
+    pub(super) fn announce_new_capes(&self, before: Vec<auth::MinecraftProfileState>) {
+        let now = self.profiles_snapshot();
+        tokio_runtime::spawn_blocking_detached(move || {
+            if let Err(err) = auth::seed_announced_capes(&before) {
+                tracing::warn!(target: "vertexlauncher/auth_state", error = %err, "Could not seed the announced capes record.");
+            }
+            for profile in &now {
+                launcher_ui::screens::skins_api::announce_new_capes(profile);
+            }
+        });
     }
 
     pub(super) fn ensure_active_account_token_ready(&mut self) {

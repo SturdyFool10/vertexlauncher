@@ -130,13 +130,7 @@ fn header(
             &tr!("Copy absolute instance root path"),
         );
         kit.fill(ui);
-        if kit.button(
-            ui,
-            "instance::game-settings",
-            &tr!("Game settings"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "instance::game-settings", &tr!("Game settings")) {
             super::game_settings::open(state, &id);
         }
     }
@@ -155,13 +149,7 @@ fn header(
             kit.text(ui, TextRole::Muted, &library::loader_label(instance));
         }
         library::launch_button(ui, kit, state, instance, "instance::launch");
-        if kit.button(
-            ui,
-            "instance::settings",
-            &tr!("Instance settings"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "instance::settings", &tr!("Instance settings")) {
             state.dialog = Some(Dialog::InstanceSettings(id.clone()));
         }
     }
@@ -253,8 +241,7 @@ fn content_tab(
         .filter(|paths| !paths.is_empty());
     let patch = state
         .file_dialogs
-        .take("instance::apply-patch")
-        .and_then(|paths| paths.into_iter().next());
+        .take_first("instance::apply-patch");
     if let Some(session) = state.sessions.get_mut(&id) {
         if let Some(paths) = added {
             api::content::add_local_files(&mut session.state, root, paths);

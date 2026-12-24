@@ -35,19 +35,19 @@ pub(super) fn request_move_instance(
     source_root: PathBuf,
     dest_root: PathBuf,
 ) {
-    if state.move_instance_in_flight {
+    if state.moving.in_flight {
         return;
     }
-    let progress_tx = state.move_instance_progress.sender();
-    let results_tx = state.move_instance_results.sender();
+    let progress_tx = state.moving.progress.sender();
+    let results_tx = state.moving.results.sender();
 
-    state.move_instance_in_flight = true;
-    state.move_instance_latest_progress = None;
-    state.move_instance_completion_message = None;
-    state.move_instance_completion_failed = false;
-    state.move_instance_last_layout_log_at = None;
-    state.move_instance_pending_result = None;
-    state.move_instance_progress_visible_until = Some(Instant::now() + Duration::from_secs(2));
+    state.moving.in_flight = true;
+    state.moving.latest_progress = None;
+    state.moving.completion_message = None;
+    state.moving.completion_failed = false;
+    state.moving.last_layout_log_at = None;
+    state.moving.pending_result = None;
+    state.moving.progress_visible_until = Some(Instant::now() + Duration::from_secs(2));
 
     let _ = tokio_runtime::spawn_detached(async move {
         // Create the destination root directory
@@ -321,8 +321,8 @@ pub(super) fn request_move_instance(
 
 pub(super) fn poll_move_instance_progress(state: &mut InstanceScreenState) {
     // Only the newest progress update matters.
-    if let Some(progress) = state.move_instance_progress.drain().items.pop() {
-        state.move_instance_latest_progress = Some(progress);
+    if let Some(progress) = state.moving.progress.drain().items.pop() {
+        state.moving.latest_progress = Some(progress);
     }
 }
 
@@ -330,39 +330,39 @@ pub(super) fn poll_move_instance_results(
     state: &mut InstanceScreenState,
 ) -> Option<MoveInstanceResult> {
     let now = Instant::now();
-    let visible_until = state.move_instance_progress_visible_until.unwrap_or(now);
-    if state.move_instance_pending_result.is_some() && now >= visible_until {
-        let result = state.move_instance_pending_result.take();
-        state.move_instance_in_flight = false;
-        state.move_instance_progress_visible_until = None;
-        state.move_instance_progress.reset();
-        state.move_instance_results.reset();
+    let visible_until = state.moving.progress_visible_until.unwrap_or(now);
+    if state.moving.pending_result.is_some() && now >= visible_until {
+        let result = state.moving.pending_result.take();
+        state.moving.in_flight = false;
+        state.moving.progress_visible_until = None;
+        state.moving.progress.reset();
+        state.moving.results.reset();
         return result;
     }
 
-    let drained = state.move_instance_results.drain();
+    let drained = state.moving.results.drain();
     let mut channel_disconnected = drained.disconnected;
     let result: Option<MoveInstanceResult> = drained.items.into_iter().next();
 
     if result.is_some() {
         if now < visible_until {
-            state.move_instance_pending_result = result;
+            state.moving.pending_result = result;
             return None;
         }
-        state.move_instance_in_flight = false;
-        state.move_instance_pending_result = None;
-        state.move_instance_progress_visible_until = None;
+        state.moving.in_flight = false;
+        state.moving.pending_result = None;
+        state.moving.progress_visible_until = None;
         channel_disconnected = true;
     }
 
     if channel_disconnected {
-        state.move_instance_progress.reset();
-        state.move_instance_results.reset();
-        if state.move_instance_in_flight {
+        state.moving.progress.reset();
+        state.moving.results.reset();
+        if state.moving.in_flight {
             // channel closed without a result — treat as unexpected failure
-            state.move_instance_in_flight = false;
-            state.move_instance_pending_result = None;
-            state.move_instance_progress_visible_until = None;
+            state.moving.in_flight = false;
+            state.moving.pending_result = None;
+            state.moving.progress_visible_until = None;
         }
     }
 

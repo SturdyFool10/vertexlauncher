@@ -7,7 +7,7 @@ use vertex_shell::sturdy::ui_kit::ModalStyle;
 
 use super::super::super::gamepad_calibration_modal::ModalAction;
 use super::super::AppState;
-use super::super::kit::{self, ButtonKind, Kit, TextRole};
+use super::super::kit::{self, Kit, TextRole};
 
 /// Returns false once the dialog should close.
 pub fn dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> bool {
@@ -82,20 +82,8 @@ pub fn dialog(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) -> bool {
         }
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        cancel = kit.button(
-            ui,
-            "gamepad-calibration::cancel",
-            &tr!("Cancel"),
-            ButtonKind::Neutral,
-            true,
-        );
-        if kit.button(
-            ui,
-            "gamepad-calibration::primary",
-            &calibration.primary_label(),
-            ButtonKind::Primary,
-            true,
-        ) {
+        cancel = kit.neutral_button(ui, "gamepad-calibration::cancel", &tr!("Cancel"));
+        if kit.primary_button(ui, "gamepad-calibration::primary", &calibration.primary_label()) {
             action = calibration.primary(live);
         }
     });

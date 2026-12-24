@@ -5,7 +5,7 @@
 use vertex_i18n::tr;
 use std::path::PathBuf;
 
-use crate::app::se5::file_dialog::{Dialog as PickerDialog, Pick};
+use crate::app::se5::file_dialog::{Dialog as PickerDialog, FileDialogs, Pick};
 use launcher_ui::screens::instance_api::{self as api, InstanceSession};
 use vertex_shell::sturdy::ui::{Clip, Direction, ElementDesc, Sizing, TextStyle, TextWrap, Ui};
 use vertex_shell::sturdy::ui_kit::ModalStyle;
@@ -59,8 +59,7 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
     let limits = api::settings::override_limits(&config);
     let thumb_picked = state
         .file_dialogs
-        .take("instance-settings::thumbnail")
-        .and_then(|paths| paths.into_iter().next());
+        .take_first("instance-settings::thumbnail");
 
     let mut close = false;
     let mut changed = false;
@@ -137,13 +136,7 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
                             PathBuf::from(thumbnail.trim())
                         };
                     }
-                    if kit.button(
-                        ui,
-                        "instance-settings::thumbnail-pick",
-                        &tr!("Choose…"),
-                        ButtonKind::Neutral,
-                        true,
-                    ) {
+                    if kit.neutral_button(ui, "instance-settings::thumbnail-pick", &tr!("Choose…")) {
                         pick_thumbnail = true;
                     }
                 },
@@ -151,22 +144,10 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
 
             {
                 let _row = kit.row(ui, kit::SPACE_SM);
-                if kit.button(
-                    ui,
-                    "instance-settings::refresh-versions",
-                    &tr!("Refresh version list"),
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                if kit.neutral_button(ui, "instance-settings::refresh-versions", &tr!("Refresh version list")) {
                     api::settings::refresh_versions(&mut session.state, &config);
                 }
-                if kit.button(
-                    ui,
-                    "instance-settings::detect",
-                    &tr!("Auto-detect installed versions"),
-                    ButtonKind::Neutral,
-                    true,
-                ) {
+                if kit.neutral_button(ui, "instance-settings::detect", &tr!("Auto-detect installed versions")) {
                     changed |=
                         api::settings::detect_versions(&mut session.state, instances, id, &root);
                 }
@@ -346,260 +327,21 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
                 }
             }
 
-            // Runtime overrides.
-            kit.separator(ui);
-            kit.text(ui, TextRole::Heading, &tr!("Runtime Overrides"));
-            kit.text(
-                ui,
-                TextRole::Muted,
-                &tr!("Per-instance overrides for memory, JVM arguments, and Java runtime selection."),
-            );
-            kit.toggle_setting(
-                ui,
-                "instance-settings::memory-override",
-                &tr!("Override max memory for this instance"),
-                Some(&tr!("When disabled, launcher instance default memory is used.")),
-                &mut session.state.memory_override_enabled,
-            );
-            if session.state.memory_override_enabled {
-                let max = limits
-                    .memory_max_mib
-                    .max(config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN + 1);
-                let value = session
-                    .state
-                    .memory_override_mib
-                    .clamp(config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN, max)
-                    as f64;
-                if let Some(next) = kit.slider_setting(
-                    ui,
-                    "instance-settings::memory",
-                    &tr!("Max memory allocation (MiB)"),
-                    Some(&tr!("Per-instance memory limit.")),
-                    value,
-                    config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN as f64,
-                    max as f64,
-                    config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_STEP as f64,
-                    |value| tr!("{value:.0} MiB", value = value).into_owned(),
-                ) {
-                    session.state.memory_override_mib = next as u128;
-                }
-            }
-            kit.text_setting(
-                ui,
-                "instance-settings::jvm-args",
-                &tr!("JVM args override (optional)"),
-                Some(&tr!("Leave blank to use launcher instance default JVM args.")),
-                &mut session.state.cli_args_input,
-                "",
-                false,
-            );
-            kit.text(ui, TextRole::Body, &tr!("Environment variables (optional)"));
-            kit.text(ui, TextRole::Small, &tr!("One KEY=value per line. Blank lines and # comments are ignored. Values are not written to launch logs."));
-            kit.text_area(
-                ui,
-                "instance-settings::env",
-                &mut session.state.env_vars_input,
-                &tr!("VK_INSTANCE_LAYERS=\nMESA_VK_WSI_PRESENT_MODE=mailbox"),
-                4,
-            );
-            kit.toggle_setting(
-                ui,
-                "instance-settings::rpc-mod",
-                &tr!("This modpack has a rich presence mod"),
-                Some(&tr!("When enabled, Vertex clears its own Discord Rich Presence for this instance after launch so the mod inside Minecraft can take over.")),
-                &mut session.state.discord_rich_presence_mod_installed,
-            );
-            kit.toggle_setting(
-                ui,
-                "instance-settings::java-override",
-                &tr!("Override Java runtime for this instance"),
-                Some(&tr!("When enabled, this instance will use the selected configured global Java path.")),
-                &mut session.state.java_override_enabled,
-            );
-            if session.state.java_override_enabled {
-                if limits.java_options.is_empty() {
-                    kit.text(ui, TextRole::Danger, &tr!("No configured global Java paths found. Add at least one Java path in Settings first."));
-                } else {
-                    if session
-                        .state
-                        .java_override_runtime_major
-                        .is_none_or(|major| !limits.java_options.iter().any(|(m, _)| *m == major))
-                    {
-                        session.state.java_override_runtime_major =
-                            limits.java_options.first().map(|(major, _)| *major);
-                    }
-                    let labels: Vec<String> = limits
-                        .java_options
-                        .iter()
-                        .map(|(_, label)| label.clone())
-                        .collect();
-                    let current = limits
-                        .java_options
-                        .iter()
-                        .position(|(major, _)| {
-                            Some(*major) == session.state.java_override_runtime_major
-                        })
-                        .unwrap_or(0);
-                    kit.setting_row(
-                        ui,
-                        "instance-settings::java-row",
-                        &tr!("Java path override"),
-                        Some(&tr!("Select which configured Java path this instance should use.")),
-                        |kit, ui| {
-                            if let Some(index) =
-                                kit.dropdown(ui, "instance-settings::java", current, &labels, 360.0)
-                            {
-                                session.state.java_override_runtime_major =
-                                    limits.java_options.get(index).map(|(major, _)| *major);
-                            }
-                        },
-                    );
-                }
-            }
-            // Platform-specific launch compatibility.
-            let platform = if cfg!(target_os = "linux") {
-                Some((
-                    tr!("Linux"),
-                    tr!("Linux-specific launch compatibility settings for this instance."),
-                ))
-            } else if cfg!(target_os = "windows") {
-                Some((
-                    tr!("Windows"),
-                    tr!("Reserved for Windows-specific instance settings."),
-                ))
-            } else if cfg!(target_os = "macos") {
-                Some((tr!("macOS"), tr!("Reserved for macOS-specific instance settings.")))
-            } else {
-                None
-            };
-            if let Some((heading, description)) = platform {
-                kit.separator(ui);
-                kit.text(ui, TextRole::Heading, &heading);
-                kit.text(ui, TextRole::Muted, &description);
-            }
-            if cfg!(target_os = "linux") {
-                kit.toggle_setting(
-                    ui,
-                    "instance-settings::opengl",
-                    &tr!("Set Linux OpenGL Driver"),
-                    Some(&tr!("Linux-only. When enabled, this instance uses the Zink toggle below instead of the launcher-wide Linux OpenGL driver behavior. When disabled, this instance falls back to the launcher-wide Linux graphics settings. Versions using Vulkan directly should ignore it.")),
-                    &mut session.state.linux_set_opengl_driver,
-                );
-                let zink_enabled = session.state.linux_set_opengl_driver;
-                kit.toggle_setting_ex(
-                    ui,
-                    "instance-settings::zink",
-                    &tr!("Use Zink Driver (Experimental)"),
-                    Some(&tr!("Linux-only. Experimental. When the setting above is enabled, this toggle decides whether this instance forces Mesa Zink so OpenGL runs over Vulkan. When the setting above is disabled, the launcher-wide Zink setting is used instead. Versions using Vulkan directly should ignore it.")),
-                    &mut session.state.linux_use_zink_driver,
-                    zink_enabled,
-                );
-            }
-
-            // Sandbox: the launcher's settings, or this instance's own.
-            kit.separator(ui);
-            kit.text(ui, TextRole::Heading, &tr!("Game Sandbox"));
-            let mut own_sandbox = session.state.sandbox_override.is_some();
-            if kit.toggle_setting(
-                ui,
-                "instance-settings::sandbox-own",
-                &tr!("Use sandbox settings for this instance only"),
-                Some(&tr!("When off, this instance uses the sandbox settings from the launcher's Settings. Turn it on to give this instance's mods different access, such as a VR runtime.")),
-                &mut own_sandbox,
-            ) {
-                session.state.sandbox_override = own_sandbox.then(|| state.config.sandbox().clone());
-            }
-            if let Some(settings) = session.state.sandbox_override.as_mut() {
-                super::sandbox_ui::editor(ui, kit, "instance-settings::sandbox", settings);
-            }
-            let effective = session.state.sandbox_override.clone().unwrap_or_else(|| state.config.sandbox().clone());
-            if let Some(add) = super::sandbox_ui::suggestion_hint(ui, kit, "instance-settings::sandbox", &root, &effective) {
-                let mut own = effective;
-                own.capabilities.extend(add);
-                session.state.sandbox_override = Some(own);
-            }
-
-            if let Some((folder, write)) = super::sandbox_ui::blocked_access(ui, kit, "instance-settings::sandbox", &root) {
-                let mut own = session.state.sandbox_override.clone().unwrap_or_else(|| state.config.sandbox().clone());
-                let list = if write { &mut own.extra_folders } else { &mut own.extra_read_folders };
-                if !list.contains(&folder) {
-                    list.push(folder);
-                }
-                session.state.sandbox_override = Some(own);
-            }
-
-            // Maintenance.
-            kit.separator(ui);
-            kit.text(ui, TextRole::Heading, &tr!("Maintenance & Actions"));
-            kit.text(
-                ui,
-                TextRole::Muted,
-                &tr!("Open the instance folder and commit any metadata or runtime changes."),
-            );
-            if kit.button(
-                ui,
-                "instance-settings::open-folder",
-                &tr!("Open Instance Folder"),
-                ButtonKind::Neutral,
-                true,
-            ) {
-                api::settings::open_folder_action(&mut session.state, instances, &config, id);
-            }
-            if kit.button(
-                ui,
-                "instance-settings::export-pack",
-                &tr!("Export .vtmpack..."),
-                ButtonKind::Neutral,
-                true,
-            ) {
-                open_export = Some(ExportKind::Pack);
-            }
-            if kit.button(
-                ui,
-                "instance-settings::export-patch",
-                &tr!("Generate Patch..."),
-                ButtonKind::Neutral,
-                true,
-            ) {
-                open_export = Some(ExportKind::Patch);
-            }
-            if kit.button(
-                ui,
-                "instance-settings::export-server",
-                &tr!("Auto-generate server zip..."),
-                ButtonKind::Neutral,
-                true,
-            ) {
-                open_export = Some(ExportKind::Server);
-            }
-            if kit.button(
-                ui,
-                "instance-settings::move",
-                &tr!("Move Instance..."),
-                ButtonKind::Neutral,
-                true,
-            ) {
-                open_move = true;
+            runtime_overrides_section(ui, kit, &mut session.state, &limits);
+            platform_section(ui, kit, &mut session.state);
+            sandbox_section(ui, kit, &mut session.state, state.config.sandbox(), &root);
+            match maintenance_section(ui, kit, &mut session.state, instances, &config, id) {
+                Some(MaintenanceRequest::Export(kind)) => open_export = Some(kind),
+                Some(MaintenanceRequest::Move) => open_move = true,
+                None => {}
             }
         });
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        if kit.button(
-            ui,
-            "instance-settings::save",
-            &tr!("Save instance settings"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "instance-settings::save", &tr!("Save instance settings")) {
             changed |= api::settings::save_overrides(&mut session.state, id, instances, &limits);
         }
-        if kit.button(
-            ui,
-            "instance-settings::done",
-            &tr!("Done"),
-            ButtonKind::Primary,
-            true,
-        ) {
+        if kit.primary_button(ui, "instance-settings::done", &tr!("Done")) {
             close = true;
         }
     });
@@ -616,8 +358,6 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
     let (autosaved, _) =
         api::settings::autosave_overrides(&mut session.state, id, instances, &limits);
     let _ = (autosaved, changed);
-    if limits.memory_pending {
-    }
     let done = (response.dismissed || kit.back_pressed()) || close;
     if done {
         api::settings::flush_overrides(&mut session.state, id, instances, &config);
@@ -634,11 +374,410 @@ pub fn settings(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &str) 
     !done
 }
 
+/// Per-instance memory, JVM, environment, rich-presence and Java runtime overrides.
+fn runtime_overrides_section(ui: &mut Ui<'_>, kit: &mut Kit, form: &mut api::InstanceScreenState, limits: &api::settings::OverrideLimits) {
+    kit.separator(ui);
+    kit.text(ui, TextRole::Heading, &tr!("Runtime Overrides"));
+    kit.text(
+        ui,
+        TextRole::Muted,
+        &tr!("Per-instance overrides for memory, JVM arguments, and Java runtime selection."),
+    );
+    kit.toggle_setting(
+        ui,
+        "instance-settings::memory-override",
+        &tr!("Override max memory for this instance"),
+        Some(&tr!("When disabled, launcher instance default memory is used.")),
+        &mut form.memory_override_enabled,
+    );
+    if form.memory_override_enabled {
+        let max = limits
+            .memory_max_mib
+            .max(config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN + 1);
+        let value = form
+            .memory_override_mib
+            .clamp(config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN, max)
+            as f64;
+        if let Some(next) = kit.slider_setting(
+            ui,
+            "instance-settings::memory",
+            &tr!("Max memory allocation (MiB)"),
+            Some(&tr!("Per-instance memory limit.")),
+            value,
+            config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN as f64,
+            max as f64,
+            config::INSTANCE_DEFAULT_MAX_MEMORY_MIB_STEP as f64,
+            |value| tr!("{value:.0} MiB", value = value).into_owned(),
+        ) {
+            form.memory_override_mib = next as u128;
+        }
+    }
+    kit.text_setting(
+        ui,
+        "instance-settings::jvm-args",
+        &tr!("JVM args override (optional)"),
+        Some(&tr!("Leave blank to use launcher instance default JVM args.")),
+        &mut form.cli_args_input,
+        "",
+        false,
+    );
+    kit.text(ui, TextRole::Body, &tr!("Environment variables (optional)"));
+    kit.text(ui, TextRole::Small, &tr!("One KEY=value per line. Blank lines and # comments are ignored. Values are not written to launch logs."));
+    kit.text_area(
+        ui,
+        "instance-settings::env",
+        &mut form.env_vars_input,
+        &tr!("VK_INSTANCE_LAYERS=\nMESA_VK_WSI_PRESENT_MODE=mailbox"),
+        4,
+    );
+    kit.toggle_setting(
+        ui,
+        "instance-settings::rpc-mod",
+        &tr!("This modpack has a rich presence mod"),
+        Some(&tr!("When enabled, Vertex clears its own Discord Rich Presence for this instance after launch so the mod inside Minecraft can take over.")),
+        &mut form.discord_rich_presence_mod_installed,
+    );
+    kit.toggle_setting(
+        ui,
+        "instance-settings::java-override",
+        &tr!("Override Java runtime for this instance"),
+        Some(&tr!("When enabled, this instance will use the selected configured global Java path.")),
+        &mut form.java_override_enabled,
+    );
+    if form.java_override_enabled {
+        if limits.java_options.is_empty() {
+            kit.text(ui, TextRole::Danger, &tr!("No configured global Java paths found. Add at least one Java path in Settings first."));
+        } else {
+            if form
+                .java_override_runtime_major
+                .is_none_or(|major| !limits.java_options.iter().any(|(m, _)| *m == major))
+            {
+                form.java_override_runtime_major =
+                    limits.java_options.first().map(|(major, _)| *major);
+            }
+            let labels: Vec<String> = limits
+                .java_options
+                .iter()
+                .map(|(_, label)| label.clone())
+                .collect();
+            let current = limits
+                .java_options
+                .iter()
+                .position(|(major, _)| {
+                    Some(*major) == form.java_override_runtime_major
+                })
+                .unwrap_or(0);
+            kit.setting_row(
+                ui,
+                "instance-settings::java-row",
+                &tr!("Java path override"),
+                Some(&tr!("Select which configured Java path this instance should use.")),
+                |kit, ui| {
+                    if let Some(index) =
+                        kit.dropdown(ui, "instance-settings::java", current, &labels, 360.0)
+                    {
+                        form.java_override_runtime_major =
+                            limits.java_options.get(index).map(|(major, _)| *major);
+                    }
+                },
+            );
+        }
+    }
+}
+
+/// The heading and toggles for the host platform's launch compatibility; nothing on a platform without any.
+fn platform_section(ui: &mut Ui<'_>, kit: &mut Kit, form: &mut api::InstanceScreenState) {
+    let platform = if cfg!(target_os = "linux") {
+        Some((
+            tr!("Linux"),
+            tr!("Linux-specific launch compatibility settings for this instance."),
+        ))
+    } else if cfg!(target_os = "windows") {
+        Some((
+            tr!("Windows"),
+            tr!("Reserved for Windows-specific instance settings."),
+        ))
+    } else if cfg!(target_os = "macos") {
+        Some((tr!("macOS"), tr!("Reserved for macOS-specific instance settings.")))
+    } else {
+        None
+    };
+    if let Some((heading, description)) = platform {
+        kit.separator(ui);
+        kit.text(ui, TextRole::Heading, &heading);
+        kit.text(ui, TextRole::Muted, &description);
+    }
+    if cfg!(target_os = "linux") {
+        kit.toggle_setting(
+            ui,
+            "instance-settings::opengl",
+            &tr!("Set Linux OpenGL Driver"),
+            Some(&tr!("Linux-only. When enabled, this instance uses the Zink toggle below instead of the launcher-wide Linux OpenGL driver behavior. When disabled, this instance falls back to the launcher-wide Linux graphics settings. Versions using Vulkan directly should ignore it.")),
+            &mut form.linux_set_opengl_driver,
+        );
+        let zink_enabled = form.linux_set_opengl_driver;
+        kit.toggle_setting_ex(
+            ui,
+            "instance-settings::zink",
+            &tr!("Use Zink Driver (Experimental)"),
+            Some(&tr!("Linux-only. Experimental. When the setting above is enabled, this toggle decides whether this instance forces Mesa Zink so OpenGL runs over Vulkan. When the setting above is disabled, the launcher-wide Zink setting is used instead. Versions using Vulkan directly should ignore it.")),
+            &mut form.linux_use_zink_driver,
+            zink_enabled,
+        );
+    }
+
+}
+
+/// This instance's own sandbox when it has one, otherwise the launcher's.
+fn effective_sandbox(form: &api::InstanceScreenState, launcher_default: &sandbox::SandboxSettings) -> sandbox::SandboxSettings {
+    form.sandbox_override.clone().unwrap_or_else(|| launcher_default.clone())
+}
+
+/// Sandbox: the launcher's settings, or this instance's own.
+fn sandbox_section(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    form: &mut api::InstanceScreenState,
+    default_sandbox: &sandbox::SandboxSettings,
+    root: &std::path::Path,
+) {
+    kit.separator(ui);
+    kit.text(ui, TextRole::Heading, &tr!("Game Sandbox"));
+    let mut own_sandbox = form.sandbox_override.is_some();
+    if kit.toggle_setting(
+        ui,
+        "instance-settings::sandbox-own",
+        &tr!("Use sandbox settings for this instance only"),
+        Some(&tr!("When off, this instance uses the sandbox settings from the launcher's Settings. Turn it on to give this instance's mods different access, such as a VR runtime.")),
+        &mut own_sandbox,
+    ) {
+        form.sandbox_override = own_sandbox.then(|| default_sandbox.clone());
+    }
+    if let Some(settings) = form.sandbox_override.as_mut() {
+        super::sandbox_ui::editor(ui, kit, "instance-settings::sandbox", settings);
+    }
+    let effective = effective_sandbox(form, default_sandbox);
+    if let Some(add) = super::sandbox_ui::suggestion_hint(ui, kit, "instance-settings::sandbox", root, &effective) {
+        let mut own = effective;
+        own.capabilities.extend(add);
+        form.sandbox_override = Some(own);
+    }
+
+    if let Some((folder, write)) = super::sandbox_ui::blocked_access(ui, kit, "instance-settings::sandbox", root) {
+        let mut own = effective_sandbox(form, default_sandbox);
+        let list = if write { &mut own.extra_folders } else { &mut own.extra_read_folders };
+        if !list.contains(&folder) {
+            list.push(folder);
+        }
+        form.sandbox_override = Some(own);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MaintenanceRequest {
+    Export(ExportKind),
+    Move,
+}
+
+/// Folder and export buttons; returns the dialog the user asked to move on to, if any.
+fn maintenance_section(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    form: &mut api::InstanceScreenState,
+    instances: &mut instances::InstanceStore,
+    config: &config::Config,
+    id: &str,
+) -> Option<MaintenanceRequest> {
+    kit.separator(ui);
+    kit.text(ui, TextRole::Heading, &tr!("Maintenance & Actions"));
+    kit.text(
+        ui,
+        TextRole::Muted,
+        &tr!("Open the instance folder and commit any metadata or runtime changes."),
+    );
+    if kit.neutral_button(ui, "instance-settings::open-folder", &tr!("Open Instance Folder")) {
+        api::settings::open_folder_action(form, instances, config, id);
+    }
+    let actions = [
+        ("instance-settings::export-pack", tr!("Export .vtmpack..."), MaintenanceRequest::Export(ExportKind::Pack)),
+        ("instance-settings::export-patch", tr!("Generate Patch..."), MaintenanceRequest::Export(ExportKind::Patch)),
+        ("instance-settings::export-server", tr!("Auto-generate server zip..."), MaintenanceRequest::Export(ExportKind::Server)),
+        ("instance-settings::move", tr!("Move Instance..."), MaintenanceRequest::Move),
+    ];
+    let mut request = None;
+    for (widget_id, label, action) in actions {
+        if kit.neutral_button(ui, widget_id, &label) {
+            request = Some(action);
+        }
+    }
+    request
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportKind {
     Pack,
     Patch,
     Server,
+}
+
+const PICK_BASE_SLOT: &str = "vtmpack::base";
+const PICK_PATCH_OUT_SLOT: &str = "vtmpack::patch-out";
+const PICK_PACK_OUT_SLOT: &str = "vtmpack::pack-out";
+
+/// Chained pickers: a pack export asks for the output; a patch asks for the base first, then the output. A finished
+/// picker moves the export on to its next step.
+fn advance_export_pickers(state: &mut AppState, id: &str, instance: &instances::InstanceRecord, root: &std::path::Path) {
+    let base = state.file_dialogs.take_first(PICK_BASE_SLOT);
+    let patch_target = state.file_dialogs.take_first(PICK_PATCH_OUT_SLOT);
+    let pack_target = state.file_dialogs.take_first(PICK_PACK_OUT_SLOT);
+    if let Some(base) = base {
+        if let Some(session) = state.sessions.get_mut(id) {
+            session.state.vtmpack_export.patch_base_path = Some(base);
+        }
+        state.file_dialogs.open(
+            PICK_PATCH_OUT_SLOT,
+            Pick::SaveFile,
+            PickerDialog::new()
+                .title(tr!("Generate Patch"))
+                .file_name(api::default_vtmpatch_name(&instance.name))
+                .filter(tr!("Vertex Modpack Patch"), &[vtmpack::VTMPATCH_EXTENSION]),
+        );
+    }
+    let Some(session) = state.sessions.get_mut(id) else {
+        return;
+    };
+    if let Some(output) = patch_target
+        && let Some(base) = session.state.vtmpack_export.patch_base_path.take()
+    {
+        api::start_vtmpatch_export(&mut session.state, instance.name.clone(), root.to_path_buf(), base, output);
+    }
+    if let Some(output) = pack_target {
+        api::start_vtmpack_export(&mut session.state, instance, root.to_path_buf(), output);
+    }
+}
+
+/// Opens the first picker of an export: the base pack to compare against for a patch, the output file for a pack.
+fn open_first_export_picker(file_dialogs: &mut FileDialogs, patch_mode: bool, instance_name: &str) {
+    if patch_mode {
+        file_dialogs.open(
+            PICK_BASE_SLOT,
+            Pick::File,
+            PickerDialog::new()
+                .title(tr!("Choose Base Modpack"))
+                .filter(tr!("Vertex Modpack"), &[vtmpack::VTMPACK_EXTENSION]),
+        );
+    } else {
+        file_dialogs.open(
+            PICK_PACK_OUT_SLOT,
+            Pick::SaveFile,
+            PickerDialog::new()
+                .title(tr!("Export Modpack"))
+                .file_name(api::default_vtmpack_name(instance_name))
+                .filter(tr!("Vertex Modpack"), &[vtmpack::VTMPACK_EXTENSION]),
+        );
+    }
+}
+
+/// The view of a running export: its latest step, how far along it is, and where it is writing.
+fn export_progress_view(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    id: &str,
+    heading: &str,
+    progress: Option<&vtmpack::VtmpackExportProgress>,
+    output: Option<&PathBuf>,
+) {
+    kit.text(ui, TextRole::Heading, heading);
+    kit.text(
+        ui,
+        TextRole::Body,
+        progress.map_or(&tr!("Starting export..."), |p| p.message.as_str()),
+    );
+    kit.text(
+        ui,
+        TextRole::Muted,
+        &progress
+            .map(|p| {
+                tr!("{done} of {total_steps} steps complete", done = p.completed_steps.min(p.total_steps), total_steps = p.total_steps).into_owned()
+            })
+            .unwrap_or_else(|| tr!("Preparing export task...").into_owned()),
+    );
+    if let Some(path) = output {
+        kit.text(ui, TextRole::Small, &tr!("Destination: {path}", path = path.display()));
+    }
+    let fraction = progress.and_then(|p| {
+        (p.total_steps > 0).then(|| (p.completed_steps as f32 / p.total_steps as f32).clamp(0.0, 1.0))
+    });
+    kit.progress(ui, &format!("{id}::progress"), fraction, kit::uptime());
+}
+
+/// One radio per mode, labelled by `label`; returns the mode clicked this frame.
+fn radio_group<M: Copy + PartialEq>(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    id_prefix: &str,
+    modes: &[M],
+    current: M,
+    label: fn(M) -> &'static str,
+) -> Option<M> {
+    let mut chosen = None;
+    for &mode in modes {
+        let label = label(mode);
+        if kit.radio(ui, &format!("{id_prefix}::{label}"), &vertex_i18n::t(label), current == mode) {
+            chosen = Some(mode);
+        }
+    }
+    chosen
+}
+
+/// What an instance's root folder holds, as the export dialogs list it.
+struct RootListing {
+    entries: Vec<(String, bool)>,
+    loaded: bool,
+    root_exists: bool,
+}
+
+impl RootListing {
+    fn read(form: &mut api::InstanceScreenState, server: bool, root: &std::path::Path) -> Self {
+        let (entries, loaded, root_exists) = api::root_entries(form, server, root);
+        Self { entries, loaded, root_exists }
+    }
+}
+
+/// The top-level files and folders of the instance root as checkboxes, or why there are none to show.
+fn root_entries_list(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    id: &str,
+    height: f32,
+    root: &std::path::Path,
+    listing: &RootListing,
+    included: &mut std::collections::BTreeMap<String, bool>,
+    selected_by_default: impl Fn(&str) -> bool,
+) {
+    if listing.loaded && !listing.root_exists {
+        kit.text(
+            ui,
+            TextRole::Danger,
+            &tr!("Instance root directory not found: {root}", root = root.display()),
+        );
+    } else if !listing.loaded {
+        kit.text(ui, TextRole::Muted, &tr!("Reading instance files..."));
+    } else if listing.entries.is_empty() {
+        kit.text(ui, TextRole::Muted, &tr!("No files or folders found in the instance root."));
+    } else {
+        scrolled(ui, kit, &format!("{id}::entries"), height, |ui, kit| {
+            for (name, is_dir) in &listing.entries {
+                let checked = included
+                    .entry(name.clone())
+                    .or_insert_with(|| selected_by_default(name));
+                let label = if *is_dir { format!("{name}/") } else { name.clone() };
+                if let Some(next) = kit.checkbox(ui, &format!("{id}::entry::{name}"), &label, *checked) {
+                    *checked = next;
+                }
+            }
+        });
+    }
 }
 
 // -- Export ---------------------------------------------------------------------------------------------------------
@@ -650,56 +789,11 @@ pub fn export_pack(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &st
     };
     state.ensure_session(&instance);
     let root = instances::instance_root_path(state.installations_root().as_path(), &instance);
-    let base_slot = "vtmpack::base";
-    let patch_out = "vtmpack::patch-out";
-    let pack_out = "vtmpack::pack-out";
     let patch_mode = state
         .sessions
         .get(id)
-        .is_some_and(|session| session.state.export_vtmpack_patch_mode);
-
-    // Chained pickers: pack export asks for the output; a patch asks for the base first, then the output.
-    let base = state
-        .file_dialogs
-        .take(base_slot)
-        .and_then(|paths| paths.into_iter().next());
-    let patch_target = state
-        .file_dialogs
-        .take(patch_out)
-        .and_then(|paths| paths.into_iter().next());
-    let pack_target = state
-        .file_dialogs
-        .take(pack_out)
-        .and_then(|paths| paths.into_iter().next());
-    if let Some(base) = base {
-        if let Some(session) = state.sessions.get_mut(id) {
-            session.state.export_patch_base_path = Some(base);
-        }
-        state.file_dialogs.open(
-            patch_out,
-            Pick::SaveFile,
-            PickerDialog::new()
-                .title(tr!("Generate Patch"))
-                .file_name(api::default_vtmpatch_name(&instance.name))
-                .filter(tr!("Vertex Modpack Patch"), &[vtmpack::VTMPATCH_EXTENSION]),
-        );
-    }
-    if let Some(session) = state.sessions.get_mut(id) {
-        if let Some(output) = patch_target
-            && let Some(base) = session.state.export_patch_base_path.take()
-        {
-            api::start_vtmpatch_export(
-                &mut session.state,
-                instance.name.clone(),
-                root.clone(),
-                base,
-                output,
-            );
-        }
-        if let Some(output) = pack_target {
-            api::start_vtmpack_export(&mut session.state, &instance, root.clone(), output);
-        }
-    }
+        .is_some_and(|session| session.state.vtmpack_export.patch_mode);
+    advance_export_pickers(state, id, &instance, &root);
 
     let style = modal_style(kit, 640.0);
     let mut cancel = false;
@@ -709,39 +803,19 @@ pub fn export_pack(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &st
         return false;
     };
     api::sync_vtmpack_options(&mut session.state, &root);
-    let (entries, loaded, root_exists) = api::root_entries(&mut session.state, false, &root);
-    let in_flight = session.state.export_vtmpack_in_flight;
+    let listing = RootListing::read(&mut session.state, false, &root);
+    let in_flight = session.state.vtmpack_export.in_flight;
     let response = kit::modal(ui, "export-vtmpack", &style, !in_flight, |ui| {
         let _column = kit.column(ui, kit::SPACE_MD);
         if in_flight {
-            let progress = session.state.export_vtmpack_latest_progress.as_ref();
-            kit.text(ui, TextRole::Heading, &tr!("Export in progress"));
-            kit.text(
+            export_progress_view(
                 ui,
-                TextRole::Body,
-                progress.map_or(&tr!("Starting export..."), |p| p.message.as_str()),
+                kit,
+                "export-vtmpack",
+                &tr!("Export in progress"),
+                session.state.vtmpack_export.latest_progress.as_ref(),
+                session.state.vtmpack_export.output_path.as_ref(),
             );
-            kit.text(
-                ui,
-                TextRole::Muted,
-                &progress
-                    .map(|p| {
-                        tr!("{done} of {total_steps} steps complete", done = p.completed_steps.min(p.total_steps), total_steps = p.total_steps).into_owned()
-                    })
-                    .unwrap_or_else(|| tr!("Preparing export task...").into_owned()),
-            );
-            if let Some(path) = &session.state.export_vtmpack_output_path {
-                kit.text(
-                    ui,
-                    TextRole::Small,
-                    &tr!("Destination: {path}", path = path.display()),
-                );
-            }
-            let fraction = progress.and_then(|p| {
-                (p.total_steps > 0)
-                    .then(|| (p.completed_steps as f32 / p.total_steps as f32).clamp(0.0, 1.0))
-            });
-            kit.progress(ui, "export-vtmpack::progress", fraction, kit::uptime());
             return;
         }
         kit.text(
@@ -765,23 +839,20 @@ pub fn export_pack(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &st
                 ..kit.style(TextRole::Muted)
             },
         );
-        for mode in [
-            VtmpackProviderMode::IncludeCurseForge,
-            VtmpackProviderMode::ExcludeCurseForge,
-        ] {
-            if kit.radio(
-                ui,
-                &format!("export-vtmpack::provider::{}", mode.label()),
-                &vertex_i18n::t(mode.label()),
-                session.state.export_vtmpack_options.provider_mode == mode,
-            ) {
-                session.state.export_vtmpack_options.provider_mode = mode;
-            }
+        if let Some(mode) = radio_group(
+            ui,
+            kit,
+            "export-vtmpack::provider",
+            &[VtmpackProviderMode::IncludeCurseForge, VtmpackProviderMode::ExcludeCurseForge],
+            session.state.vtmpack_export.options.provider_mode,
+            VtmpackProviderMode::label,
+        ) {
+            session.state.vtmpack_export.options.provider_mode = mode;
         }
         kit.text(
             ui,
             TextRole::Small,
-            &match session.state.export_vtmpack_options.provider_mode {
+            &match session.state.vtmpack_export.options.provider_mode {
                 VtmpackProviderMode::IncludeCurseForge => tr!("Managed CurseForge entries stay downloadable in the pack manifest."),
                 VtmpackProviderMode::ExcludeCurseForge => {
                     tr!("CurseForge metadata is removed from the export. CurseForge-managed files are bundled into the pack unless they already use Modrinth as the selected source.")
@@ -789,23 +860,20 @@ pub fn export_pack(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &st
             },
         );
         kit.text(ui, TextRole::Heading, &tr!("Compression"));
-        for mode in [
-            VtmpackCompressionMode::Standard,
-            VtmpackCompressionMode::Extreme,
-        ] {
-            if kit.radio(
-                ui,
-                &format!("export-vtmpack::compression::{}", mode.label()),
-                &vertex_i18n::t(mode.label()),
-                session.state.export_vtmpack_options.compression_mode == mode,
-            ) {
-                session.state.export_vtmpack_options.compression_mode = mode;
-            }
+        if let Some(mode) = radio_group(
+            ui,
+            kit,
+            "export-vtmpack::compression",
+            &[VtmpackCompressionMode::Standard, VtmpackCompressionMode::Extreme],
+            session.state.vtmpack_export.options.compression_mode,
+            VtmpackCompressionMode::label,
+        ) {
+            session.state.vtmpack_export.options.compression_mode = mode;
         }
         kit.text(
             ui,
             TextRole::Small,
-            &match session.state.export_vtmpack_options.compression_mode {
+            &match session.state.vtmpack_export.options.compression_mode {
                 VtmpackCompressionMode::Standard => tr!("Uses the standard XZ compression preset for a balanced export."),
                 VtmpackCompressionMode::Extreme => {
                     tr!("Uses the maximum XZ preset with the extreme flag. Exports take longer and may use more memory, but prioritize the smallest archive.")
@@ -818,54 +886,19 @@ pub fn export_pack(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &st
             &tr!("Include top-level entries from the Minecraft root"),
         );
         kit.text(ui, TextRole::Small, &tr!("Defaults to mods, resourcepacks, shaderpacks, and config. You can also include any other top-level files or folders found in the instance root."));
-        if loaded && !root_exists {
-            kit.text(
-                ui,
-                TextRole::Danger,
-                &tr!("Instance root directory not found: {root}", root = root.display()),
-            );
-        } else if !loaded {
-            kit.text(ui, TextRole::Muted, &tr!("Reading instance files..."));
-        } else if entries.is_empty() {
-            kit.text(
-                ui,
-                TextRole::Muted,
-                &tr!("No files or folders found in the instance root."),
-            );
-        } else {
-            scrolled(ui, kit, "export-vtmpack::entries", 300.0, |ui, kit| {
-                for (name, is_dir) in &entries {
-                    let checked = session
-                        .state
-                        .export_vtmpack_options
-                        .included_root_entries
-                        .entry(name.clone())
-                        .or_insert_with(|| api::default_vtmpack_selection(name));
-                    let label = if *is_dir {
-                        format!("{name}/")
-                    } else {
-                        name.clone()
-                    };
-                    if let Some(next) = kit.checkbox(
-                        ui,
-                        &format!("export-vtmpack::entry::{name}"),
-                        &label,
-                        *checked,
-                    ) {
-                        *checked = next;
-                    }
-                }
-            });
-        }
+        root_entries_list(
+            ui,
+            kit,
+            "export-vtmpack",
+            300.0,
+            &root,
+            &listing,
+            &mut session.state.vtmpack_export.options.included_root_entries,
+            api::default_vtmpack_selection,
+        );
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        if kit.button(
-            ui,
-            "export-vtmpack::cancel",
-            &tr!("Cancel"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "export-vtmpack::cancel", &tr!("Cancel")) {
             cancel = true;
         }
         if kit.button(
@@ -883,40 +916,23 @@ pub fn export_pack(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &st
         }
     });
     if choose {
-        if patch_mode {
-            state.file_dialogs.open(
-                base_slot,
-                Pick::File,
-                PickerDialog::new()
-                    .title(tr!("Choose Base Modpack"))
-                    .filter(tr!("Vertex Modpack"), &[vtmpack::VTMPACK_EXTENSION]),
-            );
-        } else {
-            state.file_dialogs.open(
-                pack_out,
-                Pick::SaveFile,
-                PickerDialog::new()
-                    .title(tr!("Export Modpack"))
-                    .file_name(api::default_vtmpack_name(&instance.name))
-                    .filter(tr!("Vertex Modpack"), &[vtmpack::VTMPACK_EXTENSION]),
-            );
-        }
+        open_first_export_picker(&mut state.file_dialogs, patch_mode, &instance.name);
     }
     let running = state
         .sessions
         .get(id)
-        .is_some_and(|session| session.state.export_vtmpack_in_flight);
+        .is_some_and(|session| session.state.vtmpack_export.in_flight);
     if ((response.dismissed || kit.back_pressed()) || cancel)
         && !running
         && let Some(session) = state.sessions.get_mut(id)
     {
-        session.state.show_export_vtmpack_modal = false;
+        session.state.vtmpack_export.show_modal = false;
     }
     // The dialog stays up while an export runs; the result handler clears the flag when it finishes.
     let open = state
         .sessions
         .get(id)
-        .is_some_and(|session| session.state.show_export_vtmpack_modal)
+        .is_some_and(|session| session.state.vtmpack_export.show_modal)
         || running;
     if !open {
         kit.forget("export-vtmpack::");
@@ -940,39 +956,19 @@ pub fn export_server(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
         return false;
     };
     api::sync_server_options(&mut session.state, &root);
-    let (entries, loaded, root_exists) = api::root_entries(&mut session.state, true, &root);
-    let in_flight = session.state.export_server_in_flight;
+    let listing = RootListing::read(&mut session.state, true, &root);
+    let in_flight = session.state.server_export.in_flight;
     let response = kit::modal(ui, "export-server", &style, !in_flight, |ui| {
         let _column = kit.column(ui, kit::SPACE_MD);
         if in_flight {
-            let progress = session.state.export_server_latest_progress.as_ref();
-            kit.text(ui, TextRole::Heading, &tr!("Building server zip"));
-            kit.text(
+            export_progress_view(
                 ui,
-                TextRole::Body,
-                progress.map_or(&tr!("Starting export..."), |p| p.message.as_str()),
+                kit,
+                "export-server",
+                &tr!("Building server zip"),
+                session.state.server_export.latest_progress.as_ref(),
+                session.state.server_export.output_path.as_ref(),
             );
-            kit.text(
-                ui,
-                TextRole::Muted,
-                &progress
-                    .map(|p| {
-                        tr!("{done} of {total_steps} steps complete", done = p.completed_steps.min(p.total_steps), total_steps = p.total_steps).into_owned()
-                    })
-                    .unwrap_or_else(|| tr!("Preparing export task...").into_owned()),
-            );
-            if let Some(path) = &session.state.export_server_output_path {
-                kit.text(
-                    ui,
-                    TextRole::Small,
-                    &tr!("Destination: {path}", path = path.display()),
-                );
-            }
-            let fraction = progress.and_then(|p| {
-                (p.total_steps > 0)
-                    .then(|| (p.completed_steps as f32 / p.total_steps as f32).clamp(0.0, 1.0))
-            });
-            kit.progress(ui, "export-server::progress", fraction, kit::uptime());
             return;
         }
         kit.text(ui, TextRole::Heading, &tr!("Auto-generate server zip"));
@@ -989,56 +985,22 @@ pub fn export_server(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
             TextRole::Heading,
             &tr!("Include top-level entries from the Minecraft root"),
         );
-        if loaded && !root_exists {
-            kit.text(
-                ui,
-                TextRole::Danger,
-                &tr!("Instance root directory not found: {root}", root = root.display()),
-            );
-        } else if !loaded {
-            kit.text(ui, TextRole::Muted, &tr!("Reading instance files..."));
-        } else {
-            scrolled(ui, kit, "export-server::entries", 320.0, |ui, kit| {
-                for (name, is_dir) in &entries {
-                    let checked = session
-                        .state
-                        .export_server_included_root_entries
-                        .entry(name.clone())
-                        .or_insert(false);
-                    let label = if *is_dir {
-                        format!("{name}/")
-                    } else {
-                        name.clone()
-                    };
-                    if let Some(next) = kit.checkbox(
-                        ui,
-                        &format!("export-server::entry::{name}"),
-                        &label,
-                        *checked,
-                    ) {
-                        *checked = next;
-                    }
-                }
-            });
-        }
+        root_entries_list(
+            ui,
+            kit,
+            "export-server",
+            320.0,
+            &root,
+            &listing,
+            &mut session.state.server_export.included_root_entries,
+            |_| false,
+        );
         let _row = kit.row(ui, kit::SPACE_SM);
         kit.fill(ui);
-        if kit.button(
-            ui,
-            "export-server::cancel",
-            &tr!("Cancel"),
-            ButtonKind::Neutral,
-            true,
-        ) {
+        if kit.neutral_button(ui, "export-server::cancel", &tr!("Cancel")) {
             cancel = true;
         }
-        if kit.button(
-            ui,
-            "export-server::start",
-            &tr!("Build zip in Downloads"),
-            ButtonKind::Primary,
-            true,
-        ) {
+        if kit.primary_button(ui, "export-server::start", &tr!("Build zip in Downloads")) {
             start = true;
         }
     });
@@ -1046,12 +1008,12 @@ pub fn export_server(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
         api::start_server_export(&mut session.state, &instance, root.clone(), &config);
     }
     if ((response.dismissed || kit.back_pressed()) || cancel)
-        && !session.state.export_server_in_flight
+        && !session.state.server_export.in_flight
     {
-        session.state.show_export_server_modal = false;
+        session.state.server_export.show_modal = false;
     }
     // The dialog stays up while an export runs; the result handler clears the flag when it finishes.
-    let open = session.state.show_export_server_modal || session.state.export_server_in_flight;
+    let open = session.state.server_export.show_modal || session.state.server_export.in_flight;
     if !open {
         kit.forget("export-server::");
     }
@@ -1069,8 +1031,7 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
     let root = instances::instance_root_path(state.installations_root().as_path(), &instance);
     let picked = state
         .file_dialogs
-        .take("move::destination")
-        .and_then(|paths| paths.into_iter().next());
+        .take_first("move::destination");
     let style = modal_style(kit, 600.0);
     let mut cancel = false;
     let mut start = None;
@@ -1080,12 +1041,12 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
         return false;
     };
     if let Some(path) = picked {
-        session.state.move_instance_dest_input = path.display().to_string();
+        session.state.moving.dest_input = path.display().to_string();
         revalidate(session);
     }
-    let in_flight = session.state.move_instance_in_flight;
-    let completion = session.state.move_instance_completion_message.clone();
-    let failed = session.state.move_instance_completion_failed;
+    let in_flight = session.state.moving.in_flight;
+    let completion = session.state.moving.completion_message.clone();
+    let failed = session.state.moving.completion_failed;
     let response = kit::modal(ui, "move-instance", &style, !in_flight, |ui| {
         let _column = kit.column(ui, kit::SPACE_MD);
         kit.text(
@@ -1105,7 +1066,7 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
         );
         if in_flight {
             kit.text(ui, TextRole::Muted, &tr!("Vertex is moving this instance now."));
-            if let Some(progress) = &session.state.move_instance_latest_progress {
+            if let Some(progress) = &session.state.moving.latest_progress {
                 let fraction = (progress.total_bytes > 0).then(|| {
                     (progress.bytes_done as f32 / progress.total_bytes as f32).clamp(0.0, 1.0)
                 });
@@ -1144,7 +1105,7 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
             return;
         }
         kit.text(ui, TextRole::Muted, &tr!("Choose a destination folder. It can be an empty existing folder or a new path that will be created."));
-        let mut text = session.state.move_instance_dest_input.clone();
+        let mut text = session.state.moving.dest_input.clone();
         {
             let _row = kit.row(ui, kit::SPACE_SM);
             if kit.text_field(
@@ -1155,14 +1116,14 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
                 false,
                 Sizing::Grow,
             ) {
-                session.state.move_instance_dest_input = text;
+                session.state.moving.dest_input = text;
                 revalidate(session);
             }
             if kit.button(ui, "move::browse", &tr!("Browse..."), ButtonKind::Neutral, true) {
                 pick = true;
             }
         }
-        if let Some(error) = &session.state.move_instance_dest_error {
+        if let Some(error) = &session.state.moving.dest_error {
             kit::label(
                 ui,
                 error,
@@ -1182,9 +1143,9 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
             "move::start",
             &tr!("Move Instance"),
             ButtonKind::Primary,
-            session.state.move_instance_dest_valid,
+            session.state.moving.dest_valid,
         ) {
-            start = api::validate_move_destination(&session.state.move_instance_dest_input).ok();
+            start = api::validate_move_destination(&session.state.moving.dest_input).ok();
         }
     });
     if pick {
@@ -1203,11 +1164,11 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
         && !state
             .sessions
             .get(id)
-            .is_some_and(|session| session.state.move_instance_in_flight);
+            .is_some_and(|session| session.state.moving.in_flight);
     if done {
         if let Some(session) = state.sessions.get_mut(id) {
-            session.state.move_instance_completion_message = None;
-            session.state.move_instance_completion_failed = false;
+            session.state.moving.completion_message = None;
+            session.state.moving.completion_failed = false;
         }
         kit.forget("move::");
     }
@@ -1215,14 +1176,14 @@ pub fn move_instance(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState, id: &
 }
 
 fn revalidate(session: &mut InstanceSession) {
-    match api::validate_move_destination(&session.state.move_instance_dest_input) {
+    match api::validate_move_destination(&session.state.moving.dest_input) {
         Ok(_) => {
-            session.state.move_instance_dest_valid = true;
-            session.state.move_instance_dest_error = None;
+            session.state.moving.dest_valid = true;
+            session.state.moving.dest_error = None;
         }
         Err(err) => {
-            session.state.move_instance_dest_valid = false;
-            session.state.move_instance_dest_error = Some(err);
+            session.state.moving.dest_valid = false;
+            session.state.moving.dest_error = Some(err);
         }
     }
 }
@@ -1333,22 +1294,10 @@ pub fn screenshot(
             }
         } else {
             let _row = kit.row(ui, kit::SPACE_SM);
-            if kit.button(
-                ui,
-                "instance-screenshot::copy",
-                &tr!("Copy"),
-                ButtonKind::Neutral,
-                true,
-            ) {
+            if kit.neutral_button(ui, "instance-screenshot::copy", &tr!("Copy")) {
                 copy = true;
             }
-            if kit.button(
-                ui,
-                "instance-screenshot::folder",
-                &tr!("Show in folder"),
-                ButtonKind::Neutral,
-                true,
-            ) && let Some(parent) = path.parent()
+            if kit.neutral_button(ui, "instance-screenshot::folder", &tr!("Show in folder")) && let Some(parent) = path.parent()
                 && let Err(err) = launcher_ui::desktop::open_in_file_manager(parent)
             {
                 launcher_ui::notification::error!("screenshots", "Failed to open the folder: {err}", err = err);
@@ -1363,13 +1312,7 @@ pub fn screenshot(
             ) {
                 ask = true;
             }
-            if kit.button(
-                ui,
-                "instance-screenshot::close",
-                &tr!("Close"),
-                ButtonKind::Neutral,
-                true,
-            ) {
+            if kit.neutral_button(ui, "instance-screenshot::close", &tr!("Close")) {
                 close = true;
             }
         }

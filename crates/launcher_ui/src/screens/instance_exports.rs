@@ -10,18 +10,18 @@ pub(super) fn request_vtmpack_export(
     output_path: PathBuf,
     options: vtmpack::VtmpackExportOptions,
 ) {
-    if state.export_vtmpack_in_flight {
-        state.show_export_vtmpack_modal = true;
+    if state.vtmpack_export.in_flight {
+        state.vtmpack_export.show_modal = true;
         return;
     }
 
-    let progress_tx = state.export_vtmpack_progress.sender();
-    let results_tx = state.export_vtmpack_results.sender();
+    let progress_tx = state.vtmpack_export.progress.sender();
+    let results_tx = state.vtmpack_export.results.sender();
 
-    state.export_vtmpack_in_flight = true;
-    state.export_vtmpack_output_path = Some(output_path.clone());
-    state.export_vtmpack_latest_progress = None;
-    state.show_export_vtmpack_modal = true;
+    state.vtmpack_export.in_flight = true;
+    state.vtmpack_export.output_path = Some(output_path.clone());
+    state.vtmpack_export.latest_progress = None;
+    state.vtmpack_export.show_modal = true;
     state.status_message = Some(tr!("Exporting {name} to {output_path}...", name = instance.name, output_path = output_path.display()).into_owned());
 
     let instance_name = instance.name.clone();
@@ -69,18 +69,18 @@ pub(super) fn request_vtmpatch_export(
     output_path: PathBuf,
     options: vtmpack::VtmpackExportOptions,
 ) {
-    if state.export_vtmpack_in_flight {
-        state.show_export_vtmpack_modal = true;
+    if state.vtmpack_export.in_flight {
+        state.vtmpack_export.show_modal = true;
         return;
     }
 
-    let progress_tx = state.export_vtmpack_progress.sender();
-    let results_tx = state.export_vtmpack_results.sender();
+    let progress_tx = state.vtmpack_export.progress.sender();
+    let results_tx = state.vtmpack_export.results.sender();
 
-    state.export_vtmpack_in_flight = true;
-    state.export_vtmpack_output_path = Some(output_path.clone());
-    state.export_vtmpack_latest_progress = None;
-    state.show_export_vtmpack_modal = true;
+    state.vtmpack_export.in_flight = true;
+    state.vtmpack_export.output_path = Some(output_path.clone());
+    state.vtmpack_export.latest_progress = None;
+    state.vtmpack_export.show_modal = true;
     state.status_message = Some(tr!("Generating patch for {instance_name} at {output_path}...", instance_name = instance_name, output_path = output_path.display()).into_owned());
 
     let instance_name_for_task = instance_name.clone();
@@ -122,29 +122,29 @@ pub(super) fn request_vtmpatch_export(
 }
 
 pub(super) fn poll_vtmpack_export_progress(state: &mut InstanceScreenState) {
-    let drained = state.export_vtmpack_progress.drain();
+    let drained = state.vtmpack_export.progress.drain();
     if drained.disconnected {
         tracing::error!(target: "vertexlauncher/instance_export", "export_vtmpack_progress worker channel stopped unexpectedly.");
     }
     let updates = drained.items;
 
     if let Some(update) = updates.into_iter().last() {
-        state.export_vtmpack_latest_progress = Some(update);
+        state.vtmpack_export.latest_progress = Some(update);
     }
 }
 
 pub(super) fn poll_vtmpack_export_results(state: &mut InstanceScreenState) {
-    let drained = state.export_vtmpack_results.drain();
+    let drained = state.vtmpack_export.results.drain();
     if drained.disconnected {
         tracing::error!(target: "vertexlauncher/instance_export", "export_vtmpack_results worker channel stopped unexpectedly.");
     }
     let updates = drained.items;
 
     for update in updates {
-        state.export_vtmpack_in_flight = false;
-        state.export_vtmpack_latest_progress = None;
-        state.export_vtmpack_output_path = None;
-        state.show_export_vtmpack_modal = false;
+        state.vtmpack_export.in_flight = false;
+        state.vtmpack_export.latest_progress = None;
+        state.vtmpack_export.output_path = None;
+        state.vtmpack_export.show_modal = false;
         let output_file_name = update
             .output_path
             .file_name()
@@ -214,18 +214,18 @@ pub(super) fn poll_vtmpack_export_results(state: &mut InstanceScreenState) {
         }
     }
 
-    if drained.disconnected && state.export_vtmpack_in_flight {
-        state.export_vtmpack_in_flight = false;
-        state.export_vtmpack_latest_progress = None;
-        state.export_vtmpack_output_path = None;
-        state.show_export_vtmpack_modal = false;
+    if drained.disconnected && state.vtmpack_export.in_flight {
+        state.vtmpack_export.in_flight = false;
+        state.vtmpack_export.latest_progress = None;
+        state.vtmpack_export.output_path = None;
+        state.vtmpack_export.show_modal = false;
         state.status_message =
             Some(tr!("Failed to export: export task stopped unexpectedly.").into_owned());
     }
 
-    if drained.disconnected || !state.export_vtmpack_in_flight {
-        state.export_vtmpack_progress.reset();
-        state.export_vtmpack_results.reset();
+    if drained.disconnected || !state.vtmpack_export.in_flight {
+        state.vtmpack_export.progress.reset();
+        state.vtmpack_export.results.reset();
     }
 }
 
@@ -268,18 +268,18 @@ pub(super) fn request_server_export(
     included_root_entries: BTreeMap<String, bool>,
     force_java_21_minimum: bool,
 ) {
-    if state.export_server_in_flight {
-        state.show_export_server_modal = true;
+    if state.server_export.in_flight {
+        state.server_export.show_modal = true;
         return;
     }
 
-    let progress_tx = state.export_server_progress.sender();
-    let results_tx = state.export_server_results.sender();
+    let progress_tx = state.server_export.progress.sender();
+    let results_tx = state.server_export.results.sender();
 
-    state.export_server_in_flight = true;
-    state.export_server_output_path = Some(output_path.clone());
-    state.export_server_latest_progress = None;
-    state.show_export_server_modal = true;
+    state.server_export.in_flight = true;
+    state.server_export.output_path = Some(output_path.clone());
+    state.server_export.latest_progress = None;
+    state.server_export.show_modal = true;
     state.status_message = Some(tr!("Building server zip for {name} at {output_path}...", name = instance.name, output_path = output_path.display()).into_owned());
 
     let instance_name = instance.name.clone();
@@ -325,29 +325,29 @@ pub(super) fn request_server_export(
 }
 
 pub(super) fn poll_server_export_progress(state: &mut InstanceScreenState) {
-    let drained = state.export_server_progress.drain();
+    let drained = state.server_export.progress.drain();
     if drained.disconnected {
         tracing::error!(target: "vertexlauncher/instance_export", "export_server_progress worker channel stopped unexpectedly.");
     }
     let updates = drained.items;
 
     if let Some(update) = updates.into_iter().last() {
-        state.export_server_latest_progress = Some(update);
+        state.server_export.latest_progress = Some(update);
     }
 }
 
 pub(super) fn poll_server_export_results(state: &mut InstanceScreenState) {
-    let drained = state.export_server_results.drain();
+    let drained = state.server_export.results.drain();
     if drained.disconnected {
         tracing::error!(target: "vertexlauncher/instance_export", "export_server_results worker channel stopped unexpectedly.");
     }
     let updates = drained.items;
 
     for update in updates {
-        state.export_server_in_flight = false;
-        state.export_server_latest_progress = None;
-        state.export_server_output_path = None;
-        state.show_export_server_modal = false;
+        state.server_export.in_flight = false;
+        state.server_export.latest_progress = None;
+        state.server_export.output_path = None;
+        state.server_export.show_modal = false;
         match update.result {
             Ok(summary) => {
                 state.status_message = Some(tr!("Server zip ready for {instance_name} at {output_path}. {summary}", instance_name = update.instance_name, output_path = update.output_path.display(), summary = summary).into_owned());
@@ -365,18 +365,18 @@ pub(super) fn poll_server_export_results(state: &mut InstanceScreenState) {
         }
     }
 
-    if drained.disconnected && state.export_server_in_flight {
-        state.export_server_in_flight = false;
-        state.export_server_latest_progress = None;
-        state.export_server_output_path = None;
-        state.show_export_server_modal = false;
+    if drained.disconnected && state.server_export.in_flight {
+        state.server_export.in_flight = false;
+        state.server_export.latest_progress = None;
+        state.server_export.output_path = None;
+        state.server_export.show_modal = false;
         state.status_message =
             Some(tr!("Failed to export server zip: export task stopped unexpectedly.").into_owned());
     }
 
-    if drained.disconnected || !state.export_server_in_flight {
-        state.export_server_progress.reset();
-        state.export_server_results.reset();
+    if drained.disconnected || !state.server_export.in_flight {
+        state.server_export.progress.reset();
+        state.server_export.results.reset();
     }
 }
 
