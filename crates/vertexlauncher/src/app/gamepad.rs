@@ -1,11 +1,8 @@
-use vertex_i18n::tr;
 use std::{
     collections::BTreeMap,
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
-#[cfg(target_os = "linux")]
-use std::{fs, io};
 
 use config::GamepadCalibration;
 use vertex_shell::sturdy::gamepad::{self as pads, Axis, Button, GamepadEvent, GamepadInfo};
@@ -165,25 +162,11 @@ pub struct GamepadNavigator {
     suspended: bool,
     /// The pad list is read again on the next poll (set when input comes back after a suspension: pads may have come and gone).
     refresh_pending: bool,
-    #[cfg(target_os = "linux")]
-    linux_access_warning_emitted: bool,
-    #[cfg(target_os = "linux")]
-    linux_probe_logged: bool,
-    /// Why no controller can be opened, worked out when the navigator is made (off the UI thread): finding out opens
-    /// every input device, which takes a couple of hundred milliseconds.
-    #[cfg(target_os = "linux")]
-    linux_access_warning: Option<String>,
 }
 
 impl GamepadNavigator {
     /// Try to create a navigator. Returns `None` if no gamepad subsystem is available.
     pub fn new() -> Option<Self> {
-        // The diagnostics below open and describe every input device, so they run here, where the navigator is made
-        // (a worker), and not on the first frame of the UI.
-        #[cfg(target_os = "linux")]
-        log_linux_input_probe();
-        #[cfg(target_os = "linux")]
-        let linux_access_warning = linux_input_access_warning();
         // Listing starts the engine's gamepad subsystem, which takes a few hundred milliseconds (it enumerates every input
         // device): done here so the first frame of the UI does not wait for it. The pads themselves are read by `poll`.
         if let Err(err) = pads::list() {
@@ -194,14 +177,11 @@ impl GamepadNavigator {
             );
             return None;
         }
-        Some(Self::empty(
-            #[cfg(target_os = "linux")]
-            linux_access_warning,
-        ))
+        Some(Self::empty())
     }
 
     /// A navigator that has seen nothing yet.
-    fn empty(#[cfg(target_os = "linux")] linux_access_warning: Option<String>) -> Self {
+    fn empty() -> Self {
         Self {
             devices: HashMap::new(),
             device_states: HashMap::new(),
@@ -212,12 +192,6 @@ impl GamepadNavigator {
             startup_scan_complete: false,
             suspended: false,
             refresh_pending: false,
-            #[cfg(target_os = "linux")]
-            linux_access_warning_emitted: false,
-            #[cfg(target_os = "linux")]
-            linux_probe_logged: true,
-            #[cfg(target_os = "linux")]
-            linux_access_warning,
         }
     }
 
@@ -270,8 +244,6 @@ impl GamepadNavigator {
             .as_secs_f32()
             .clamp(1.0 / 240.0, 0.05);
         self.last_scroll_update = now;
-        self.maybe_log_linux_input_probe();
-        self.maybe_warn_about_linux_input_access();
 
         let mut out = GamepadPoll::default();
         let mut scroll_delta: f32 = 0.0;
@@ -778,35 +750,6 @@ impl GamepadNavigator {
         }
     }
 
-    fn maybe_warn_about_linux_input_access(&mut self) {
-        #[cfg(target_os = "linux")]
-        {
-            if self.startup_scan_complete
-                && self.known_gamepads.is_empty()
-                && !self.linux_access_warning_emitted
-                && let Some(message) = self.linux_access_warning.clone()
-            {
-                self.linux_access_warning_emitted = true;
-                tracing::warn!(
-                    target: "vertexlauncher/gamepad",
-                    warning = %message,
-                    "Gamepad access diagnostic."
-                );
-                notification::warn!("gamepad", "{message}", message = message);
-            }
-        }
-    }
-
-    fn maybe_log_linux_input_probe(&mut self) {
-        #[cfg(target_os = "linux")]
-        {
-            if self.startup_scan_complete && !self.linux_probe_logged {
-                self.linux_probe_logged = true;
-                log_linux_input_probe();
-            }
-        }
-    }
-
     fn normalized_x(value: f32, calibration: &GamepadCalibration) -> f32 {
         (value - calibration.center_x) * calibration.x_forward_sign as f32
     }
@@ -814,117 +757,6 @@ impl GamepadNavigator {
     fn normalized_y(value: f32, calibration: &GamepadCalibration) -> f32 {
         (value - calibration.center_y) * calibration.y_backward_sign as f32
     }
-}
-
-#[cfg(target_os = "linux")]
-fn linux_input_access_warning() -> Option<String> {
-    let input_dir = match fs::read_dir("/dev/input") {
-        Ok(dir) => dir,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return Some(
-                tr!("Linux gamepad input unavailable: /dev/input is missing, so evdev devices cannot be opened.")
-                    .into_owned(),
-            );
-        }
-        Err(err) => {
-            return Some(tr!("Linux gamepad input unavailable: failed to read /dev/input ({err}).", err = err).into_owned());
-        }
-    };
-
-    let event_paths = input_dir
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("event"))
-        })
-        .collect::<Vec<_>>();
-
-    if event_paths.is_empty() {
-        return Some(
-            tr!("Linux gamepad input unavailable: no /dev/input/event* devices were found.").into_owned(),
-        );
-    }
-
-    let writable = event_paths.iter().any(|path| {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .is_ok()
-    });
-
-    if writable {
-        None
-    } else {
-        Some(
-            tr!("Linux gamepad input may be blocked: VertexLauncher could not open any /dev/input/event* device with read/write access.")
-                .into_owned(),
-        )
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn log_linux_input_probe() {
-    let input_dir = match fs::read_dir("/dev/input") {
-        Ok(dir) => dir,
-        Err(err) => {
-            tracing::warn!(
-                target: "vertexlauncher/gamepad",
-                error = %err,
-                "Linux input probe could not read /dev/input."
-            );
-            return;
-        }
-    };
-
-    let mut event_paths = input_dir
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("event"))
-        })
-        .collect::<Vec<_>>();
-    event_paths.sort();
-
-    tracing::info!(
-        target: "vertexlauncher/gamepad",
-        event_device_count = event_paths.len(),
-        "Linux input probe enumerated event devices."
-    );
-
-    for path in event_paths {
-        let rw_access = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-            .is_ok();
-        let ro_access = std::fs::OpenOptions::new().read(true).open(&path).is_ok();
-        let device_name = linux_event_device_name(&path);
-        tracing::info!(
-            target: "vertexlauncher/gamepad",
-            path = %path.display(),
-            device_name = device_name.as_deref().unwrap_or("unknown"),
-            read_only = ro_access,
-            read_write = rw_access,
-            "Linux input probe device access."
-        );
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn linux_event_device_name(event_path: &std::path::Path) -> Option<String> {
-    let event_name = event_path.file_name()?.to_str()?;
-    let sysfs_name_path = std::path::Path::new("/sys/class/input")
-        .join(event_name)
-        .join("device/name");
-    fs::read_to_string(sysfs_name_path)
-        .ok()
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -980,7 +812,7 @@ mod tests {
 
     #[test]
     fn a_suspended_navigator_reads_nothing_and_asks_for_nothing() {
-        let mut navigator = GamepadNavigator::empty(#[cfg(target_os = "linux")] None);
+        let mut navigator = GamepadNavigator::empty();
         navigator.set_suspended(true);
         let poll = navigator.poll(&BTreeMap::new(), launcher_ui::screens::AppScreen::Skins, false);
         assert!(poll.nav.is_empty() && !poll.south && !poll.back && !poll.input_seen);
