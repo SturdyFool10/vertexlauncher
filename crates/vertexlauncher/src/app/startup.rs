@@ -254,15 +254,24 @@ pub(super) fn start_initial_instance_install_with(
     });
 }
 
-/// Runs the SturdyEngine5 front end (the default UI).
-pub fn run_se5() -> Result<std::process::ExitCode, RunError> {
-    // The engine keeps compiled shaders and compressed textures in the working directory unless told otherwise, which
-    // loses them whenever the launcher starts from somewhere else and makes the first frames slow again. Pin them
-    // to the launcher's cache folder (set before the engine starts, while only this thread runs).
+/// The first thing `main` does, while only one thread exists: points the engine's caches at the launcher's folder and starts the engine's
+/// longest start-up step (listing the GPUs) on a worker, so it runs while the launcher loads its settings and the window is made.
+///
+/// The engine keeps compiled shaders and compressed textures in the working directory unless told otherwise, which loses them whenever the
+/// launcher starts from somewhere else and makes the first frames slow again.
+pub fn prepare_engine() {
     let engine_cache = app_paths::cache_root().join("engine");
     let _ = std::fs::create_dir_all(&engine_cache);
-    // SAFETY: called at the top of startup, before any other thread reads the environment.
+    // SAFETY: called at the top of `main`, before any other thread exists to read the environment.
     unsafe { std::env::set_var("STURDY_CACHE_DIR", &engine_cache) };
+    // A command-line invocation (`vertex ...`) never opens a window, so it has no use for the listing.
+    if std::env::args_os().len() <= 1 {
+        vertex_shell::sturdy::diagnostics::prewarm_graphics("Vertex Launcher");
+    }
+}
+
+/// Runs the SturdyEngine5 front end (the default UI).
+pub fn run_se5() -> Result<std::process::ExitCode, RunError> {
     match catch_unwind(AssertUnwindSafe(|| {
         log_startup();
         launcher_runtime::init().map_err(RunError::RuntimeBootstrap)?;

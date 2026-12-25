@@ -1,9 +1,0 @@
-[package]
-name = "fontloader"
-version.workspace = true
-edition = "2024"
-
-[dependencies]
-fontdb.workspace = true
-skrifa = "0.40"
-thiserror.workspace = true

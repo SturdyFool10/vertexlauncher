@@ -302,7 +302,6 @@ fn log_lines_view(
                 // Whole runs, never split at the selection: cutting the text there would cut a ligature in two.
                 mc_text::draw(
                     ui,
-                    kit,
                     &row_id,
                     &runs,
                     &TextStyle {

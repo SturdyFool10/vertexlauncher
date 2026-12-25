@@ -127,15 +127,9 @@ impl Config {
             linux_set_opengl_driver,
             linux_use_zink_driver,
             theme_id,
-            open_type_features_enabled,
-            open_type_features_to_enable,
             notification_expiry_bars_empty_left,
             notification_fade_out_seconds,
             notification_easing,
-            ui_font_family,
-            ui_emoji_font_family,
-            ui_cjk_font_family,
-            text_rendering_path,
             skin_preview_aa_mode,
             skin_preview_texel_aa_mode,
             svg_aa_mode,
@@ -173,7 +167,6 @@ impl Config {
             debug_memory: _,
             frame_limit_fps,
             ui_font_size,
-            ui_font_weight,
             typography,
             include_snapshots_and_betas,
             include_alpha_versions,
@@ -236,15 +229,8 @@ impl Config {
             SettingsDomain::Presentation,
         );
         diff.mark(
-            *open_type_features_enabled != new.open_type_features_enabled
-                || *open_type_features_to_enable != new.open_type_features_to_enable
-                || *ui_font_family != new.ui_font_family
-                || *ui_emoji_font_family != new.ui_emoji_font_family
-                || *ui_cjk_font_family != new.ui_cjk_font_family
-                || *text_rendering_path != new.text_rendering_path
-                || *svg_aa_mode != new.svg_aa_mode
+            *svg_aa_mode != new.svg_aa_mode
                 || *ui_font_size != new.ui_font_size
-                || *ui_font_weight != new.ui_font_weight
                 || *typography != new.typography,
             SettingsDomain::Text,
         );
@@ -362,7 +348,7 @@ mod tests {
         {
             let bindings = new.settings_bindings_mut();
             *bindings.low_power_gpu_preferred = !*bindings.low_power_gpu_preferred;
-            *bindings.ui_font_weight += 100;
+            *bindings.ui_font_size += 1.0;
         }
         let diff = old.diff(&new);
         assert!(diff.contains(SettingsDomain::GraphicsDevice));

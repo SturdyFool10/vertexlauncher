@@ -17,7 +17,6 @@ mod memory_overlay;
 mod create_instance;
 mod flows;
 mod file_dialog;
-mod fonts;
 mod gamepad;
 mod icons;
 mod images;
@@ -39,7 +38,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use config::{Config, ConfigFormat, LoadConfigResult, SettingsDomain, TextRenderingPath};
+use config::{Config, ConfigFormat, LoadConfigResult, SettingsDomain};
 use installation::{normalize_path_key, take_finished_instance_processes};
 use instances::{InstanceStore, delete_instance, instance_root_path, load_store};
 use launcher_ui::app_commands::AppCommand;
@@ -56,7 +55,6 @@ use vertex_shell::sturdy::glam::Vec2;
 use vertex_shell::sturdy::Key;
 use vertex_shell::sturdy::ui::Ui;
 use vertex_shell::sturdy::ui_kit::PopupState;
-use vertex_shell::sturdy::widgets::TextRasterMode;
 use vertex_shell::sturdy::window::{DropEvent, HitTestRegions, WindowRect};
 use vertex_shell::{Applied, SettingsBridge, ShellConfig};
 use vertex_theme::Theme;
@@ -68,7 +66,6 @@ use super::auth_state::AuthState;
 use super::discord_presence::DiscordPresenceManager;
 use super::obs_detection::{ObsChange, ObsWatcher};
 
-use self::fonts::{FontOptions, FontSignature};
 use self::kit::Kit;
 use self::persistence::{ExitSnapshot, Persistence};
 use self::theme_watch::ThemeWatch;
@@ -142,20 +139,29 @@ pub(super) fn run(config_state: LoadConfigResult) -> ExitCode {
 
     let mut shell = ShellConfig::new("Vertex Launcher", "org.sturdyfool10.VertexLauncher");
     shell.size = (1280, 820);
+    // The engine builds the UI font stack itself (Maple Mono NF and its Chinese set are built into it); the launcher supplies the emoji.
+    shell.emoji_font = Some(super::fonts::NOTO_COLOR_EMOJI_TTF);
     tracing::info!(target: "vertexlauncher/se5", "Starting the SturdyEngine5 front end.");
     let mut app: Option<App> = None;
     let code = vertex_shell::run(shell, config, bridge, move |ui| {
         let app = match &mut app {
             Some(app) => app,
-            empty => match state_rx.recv() {
-                Ok(built) => empty.insert(built),
-                Err(_) => {
+            // Not waited for: until the state is built the frame is empty, so the window is presented as soon as the engine can,
+            // and the interface follows on the first frame after the state is ready (it was built beside the engine's start).
+            empty => match state_rx.try_recv() {
+                Ok(built) => {
+                    vertex_shell::watchdog::step("app state taken");
+                    empty.insert(built)
+                }
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
                     tracing::error!(target: "vertexlauncher/se5", "The app state could not be built; nothing to draw.");
                     return;
                 }
             },
         };
-        app.draw(ui)
+        app.draw(ui);
+        vertex_shell::watchdog::interface_drawn();
     });
     save_on_exit(&exit_snapshot);
     code
@@ -243,7 +249,6 @@ pub struct AppState {
     pub content: ContentBrowserState,
     pub flows: flows::Flows,
     pub file_dialogs: FileDialogs,
-    pub font_options: FontOptions,
     pub console: screens::console::ConsoleView,
     pub settings: screens::settings::SettingsView,
     /// Whether the Better Blur DX KWin effect is on this machine (Linux), refreshed in the background.
@@ -266,10 +271,8 @@ pub struct AppState {
     /// A sign-in flow was running while the sign-in dialog was open.
     pub sign_in_running: bool,
     pub started: Instant,
-    font_scan: Option<mpsc::Receiver<FontOptions>>,
     /// Live theme reload.
     theme_watch: ThemeWatch,
-    applied_font: Option<FontSignature>,
     persistence: Persistence,
     initial_install: launcher_runtime::WorkerChannel<InitialInstanceInstallResult>,
     /// Screenshot files read for the clipboard: (is PNG, bytes or error).
@@ -387,12 +390,6 @@ impl AppState {
         self.poll_initial_installs();
         self.poll_finished_processes();
         self.persistence.poll();
-        if let Some(rx) = &self.font_scan
-            && let Ok(options) = rx.try_recv()
-        {
-            self.font_options = options;
-            self.font_scan = None;
-        }
         self.poll_obs();
         self.better_blur.poll();
         self.better_blur
@@ -720,14 +717,22 @@ impl StallWatch {
     }
 
     fn finish(&self) {
+        static FIRST: std::sync::Once = std::sync::Once::new();
         let total = self.last.duration_since(self.started);
-        if total >= Self::LIMIT {
-            let breakdown: Vec<String> =
-                self.phases.iter().map(|(name, took)| format!("{name}={took:.1?}")).collect();
+        let mut first = false;
+        FIRST.call_once(|| first = true);
+        if !first && total < Self::LIMIT {
+            return;
+        }
+        let breakdown: Vec<String> = self.phases.iter().map(|(name, took)| format!("{name}={took:.1?}")).collect();
+        let breakdown = breakdown.join(", ");
+        if first {
+            // The first interface frame is always itemised: it is the one that decides how fast the launcher feels.
+            tracing::info!(target: "vertexlauncher/startup", "The first interface frame took {total:.1?} on the UI thread: {breakdown}");
+        } else {
             tracing::warn!(
                 target: "vertexlauncher/se5/stall",
-                "The UI thread spent {total:.1?} in one frame ({}). Move that work to a worker.",
-                breakdown.join(", ")
+                "The UI thread spent {total:.1?} in one frame ({breakdown}). Move that work to a worker."
             );
         }
     }
@@ -757,11 +762,14 @@ impl App {
         bridge: Arc<SettingsBridge>,
         exit_snapshot: ExitSnapshot,
     ) -> Self {
+        vertex_shell::watchdog::step("app state: building");
         for problem in vertex_i18n::load_user_languages() {
             tracing::warn!(target: "vertexlauncher/i18n", "Skipped language file {}: {}", problem.path.display(), problem.message);
         }
+        vertex_shell::watchdog::step("app state: languages loaded");
         let obs_enabled = config.obs_detection_enabled();
         let theme_catalog = ThemeCatalog::load();
+        vertex_shell::watchdog::step("app state: themes loaded");
         let mut config = config;
         if !theme_catalog.contains(config.theme_id()) {
             config.set_theme_id(theme_catalog.default_theme_id().to_owned());
@@ -774,6 +782,7 @@ impl App {
                 InstanceStore::default()
             }
         };
+        vertex_shell::watchdog::step("app state: instances loaded");
         if super::app_metadata::try_settings_info().is_none() {
             let _ = launcher_runtime::spawn_blocking_detached(
                 super::app_metadata::preload_settings_info,
@@ -787,6 +796,7 @@ impl App {
             .first()
             .map(|instance| instance.id.clone());
         let lazy_account_refresh = config.lazy_account_refresh();
+        vertex_shell::watchdog::step("app state: kit ready");
         let state = AppState {
             persistence: Persistence::new(&config, &instances, exit_snapshot),
             config,
@@ -812,7 +822,6 @@ impl App {
             content: ContentBrowserState::default(),
             flows: flows::Flows::default(),
             file_dialogs: FileDialogs::default(),
-            font_options: FontOptions::included_only(),
             console: screens::console::ConsoleView::default(),
             settings: screens::settings::SettingsView::default(),
             better_blur: Default::default(),
@@ -833,9 +842,7 @@ impl App {
             instance_menu_target: None,
             sign_in_running: false,
             started: Instant::now(),
-            font_scan: Some(FontOptions::scan()),
             theme_watch: ThemeWatch::new(),
-            applied_font: None,
             initial_install: Default::default(),
             image_copies: Default::default(),
             discord: DiscordPresenceManager::default(),
@@ -948,8 +955,7 @@ impl App {
         }
         self.kit.font_size = self.state.config.ui_font_size();
         self.kit.typography = self.state.config.typography().clone();
-        self.apply_fonts(ui);
-        stalls.phase("fonts");
+        Self::apply_svg_quality(&self.state.config, ui);
 
         let maximized = ui
             .engine()
@@ -1032,44 +1038,12 @@ impl App {
         }
     }
 
-    /// Registers the font stack under font id 0 whenever the font choices change: a live font change. Also keeps the
-    /// glyph raster mode in step with the Text rendering setting.
-    fn apply_fonts(&mut self, ui: &mut Ui<'_>) {
-        let mode = match self.state.config.text_rendering_path() {
-            TextRenderingPath::Auto => TextRasterMode::Auto,
-            // SE5 has no plain alpha-mask atlas; SDF is its single-channel equivalent.
-            TextRenderingPath::AlphaMask | TextRenderingPath::Sdf => TextRasterMode::Sdf,
-            TextRenderingPath::Msdf => TextRasterMode::Msdf,
-        };
-        // The engine rasterises each icon with a mip chain, so every supersample step (2x, 3x, 4x) is filtered cleanly
-        // when drawn smaller.
-        let supersample = self.state.config.svg_aa_mode().supersample_scale();
-        // The engine re-rasterises every icon once whenever this changes, so no icon is ever missing for a frame.
-        ui.set_svg_raster_scale(supersample as f32);
-        if ui.text_raster_mode() != mode {
-            ui.set_text_raster_mode(mode);
-        }
-        let signature = FontSignature::of(&self.state.config);
-        if self.state.applied_font.as_ref() == Some(&signature) {
-            return;
-        }
-        let stack = fonts::stack_for(&self.state.config);
-        if let Err(err) = ui.engine().register_ui_font_stack(0, &stack) {
-            notification::error!("fonts", "Could not use the chosen font: {err}", err = err);
-        }
-        for role in config::TextRole::ALL {
-            let stack = fonts::stack_for_role(&self.state.config, role);
-            if let Err(err) = ui
-                .engine()
-                .register_ui_font_stack(fonts::role_font_id(role), &stack)
-            {
-                notification::error!("fonts", "Could not use the font for {role}: {err}", role = role.label(), err = err);
-                break;
-            }
-        }
-        mc_text::fonts_changed();
-        self.kit.styled_faces = fonts::register_styled_faces(&mut ui.engine(), &self.state.config);
-        self.state.applied_font = Some(signature);
+    /// Keeps the icon raster quality in step with the SVG anti-aliasing setting. (Text needs nothing: the engine builds its own font stack and
+    /// picks the glyph format by size, SDF for small text and MSDF for large.)
+    fn apply_svg_quality(config: &Config, ui: &mut Ui<'_>) {
+        // The engine rasterises each icon with a mip chain, so every supersample step (2x, 3x, 4x) is filtered cleanly when drawn smaller. It
+        // re-rasterises every icon once whenever this changes, so no icon is ever missing for a frame.
+        ui.set_svg_raster_scale(config.svg_aa_mode().supersample_scale() as f32);
     }
 }
 

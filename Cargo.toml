@@ -7,7 +7,6 @@ members = [
     "crates/config",
     "crates/content_resolver",
     "crates/curseforge",
-    "crates/fontloader",
     "crates/installation",
     "crates/managed_content",
     "crates/instance_sync",
@@ -79,7 +78,6 @@ skin_gpu = { path = "crates/skin_gpu" }
 managed_content = { path = "crates/managed_content" }
 modrinth = { path = "crates/modrinth" }
 modprovider = { path = "crates/modprovider" }
-fontloader = { path = "crates/fontloader" }
 shared_lru = { path = "crates/shared_lru" }
 vtmpack = { path = "crates/vtmpack" }
 vertex_shell = { path = "crates/vertex_shell" }
@@ -148,9 +146,6 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.auth]
-opt-level = 3
-
-[profile.dev.package.fontloader]
 opt-level = 3
 
 [profile.dev.package.shared_lru]

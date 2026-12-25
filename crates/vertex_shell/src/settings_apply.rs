@@ -262,6 +262,7 @@ impl Appliers {
     pub fn apply(&mut self, engine: &mut Engine<'_>, new: &Config, diff: SettingsDiff) -> Vec<(SettingsDomain, Applied)> {
         let mut results = Vec::new();
         for domain in diff.domains() {
+            let began = std::time::Instant::now();
             let result = match domain {
                 SettingsDomain::GraphicsDevice => self.graphics_device(engine, new),
                 SettingsDomain::WindowEffect => self.window_effect(engine, new),
@@ -269,6 +270,11 @@ impl Appliers {
                 // The rest are applied by Vertex-side code that does not need the engine handle.
                 _ => continue,
             };
+            // The first apply runs before the window's first frame, so a slow one is a slow start: say which domain it was.
+            let took = began.elapsed();
+            if took >= std::time::Duration::from_millis(2) {
+                tracing::info!(target: "vertexlauncher/startup", "Applying the {domain:?} settings took {:.1}ms.", took.as_secs_f64() * 1000.0);
+            }
             if result != Applied::Ok {
                 results.push((domain, result));
             }

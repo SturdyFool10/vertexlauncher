@@ -987,15 +987,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
-name = "font-types"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b38ad915f6dadd993ced50848a8291a543bd41ca62bc10740d5e64e2ab4cfd7"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
 name = "fontconfig-parser"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1016,15 +1007,6 @@ dependencies = [
  "slotmap",
  "tinyvec",
  "ttf-parser",
-]
-
-[[package]]
-name = "fontloader"
-version = "0.1.27-Alpha"
-dependencies = [
- "fontdb",
- "skrifa",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -2528,16 +2510,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "read-fonts"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b634fabf032fab15307ffd272149b622260f55974d9fad689292a5d33df02e5"
-dependencies = [
- "bytemuck",
- "font-types",
-]
-
-[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2966,16 +2938,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "skrifa"
-version = "0.40.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fbdfe3d2475fbd7ddd1f3e5cf8288a30eb3e5f95832829570cd88115a7434ac"
-dependencies = [
- "bytemuck",
- "read-fonts",
-]
-
-[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3036,7 +2998,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "sturdy"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=6a14e4f9080406a8d271fa20db75b5f162a96e29#6a14e4f9080406a8d271fa20db75b5f162a96e29"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0a83e95fa499dc86d266dd72acf5baeb06ef5e99#0a83e95fa499dc86d266dd72acf5baeb06ef5e99"
 dependencies = [
  "bytemuck",
  "cxx",
@@ -3052,7 +3014,7 @@ dependencies = [
 [[package]]
 name = "sturdy-macros"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=6a14e4f9080406a8d271fa20db75b5f162a96e29#6a14e4f9080406a8d271fa20db75b5f162a96e29"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0a83e95fa499dc86d266dd72acf5baeb06ef5e99#0a83e95fa499dc86d266dd72acf5baeb06ef5e99"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3062,12 +3024,12 @@ dependencies = [
 [[package]]
 name = "sturdy-net"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=6a14e4f9080406a8d271fa20db75b5f162a96e29#6a14e4f9080406a8d271fa20db75b5f162a96e29"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0a83e95fa499dc86d266dd72acf5baeb06ef5e99#0a83e95fa499dc86d266dd72acf5baeb06ef5e99"
 
 [[package]]
 name = "sturdy-script"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=6a14e4f9080406a8d271fa20db75b5f162a96e29#6a14e4f9080406a8d271fa20db75b5f162a96e29"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0a83e95fa499dc86d266dd72acf5baeb06ef5e99#0a83e95fa499dc86d266dd72acf5baeb06ef5e99"
 dependencies = [
  "sturdy-net",
 ]
@@ -3075,7 +3037,7 @@ dependencies = [
 [[package]]
 name = "sturdy-sys"
 version = "0.0.1-alpha"
-source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=6a14e4f9080406a8d271fa20db75b5f162a96e29#6a14e4f9080406a8d271fa20db75b5f162a96e29"
+source = "git+https://github.com/sturdyfool10/sturdyengine5?rev=0a83e95fa499dc86d266dd72acf5baeb06ef5e99#0a83e95fa499dc86d266dd72acf5baeb06ef5e99"
 dependencies = [
  "cxx",
  "cxx-gen",
@@ -3758,7 +3720,6 @@ dependencies = [
  "curseforge",
  "discord-rich-presence",
  "flate2",
- "fontloader",
  "humantime",
  "image 0.24.9",
  "installation",

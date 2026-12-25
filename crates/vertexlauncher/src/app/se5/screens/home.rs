@@ -306,15 +306,15 @@ fn server_motd_row(ui: &mut Ui<'_>, kit: &mut Kit, entry: &EntryView, id: &str) 
             let unavailable = ui.ellipsize(&suffix_style, &tr!("MOTD unavailable"), first_width);
             kit::label(ui, &unavailable, &suffix_style);
         } else {
-            let fitted = mc_text::fit(ui, kit, &entry.motd[0], &line_style, first_width);
-            mc_text::draw(ui, kit, &format!("{id}::motd::0"), &fitted, &line_style);
+            let fitted = mc_text::fit(ui, &entry.motd[0], &line_style, first_width);
+            mc_text::draw(ui, &format!("{id}::motd::0"), &fitted, &line_style);
         }
         kit::label(ui, &suffix, &suffix_style);
     }
     if let Some(line) = entry.motd.get(1) {
-        let fitted = mc_text::fit(ui, kit, line, &line_style, width);
+        let fitted = mc_text::fit(ui, line, &line_style, width);
         let _second = kit.row(ui, 0);
-        mc_text::draw(ui, kit, &format!("{id}::motd::1"), &fitted, &line_style);
+        mc_text::draw(ui, &format!("{id}::motd::1"), &fitted, &line_style);
     }
 }
 
@@ -449,9 +449,9 @@ fn entry_row(
                         .map_or(560.0, |(_, size)| size.x - 1.0)
                         .max(0.0);
                     let runs = launcher_ui::mc_text::parse_legacy(&entry.title, Default::default());
-                    let fitted = mc_text::fit(ui, kit, &runs, &title_style, width);
+                    let fitted = mc_text::fit(ui, &runs, &title_style, width);
                     let _line = kit.row(ui, 0);
-                    mc_text::draw(ui, kit, &format!("{id}::title"), &fitted, &title_style);
+                    mc_text::draw(ui, &format!("{id}::title"), &fitted, &title_style);
                 } else {
                     kit.text_fitted(ui, TextRole::Body, &entry.title, &text_id, 560.0);
                 }

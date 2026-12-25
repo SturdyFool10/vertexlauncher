@@ -12,7 +12,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-cli
 logged_fs.workspace = true
 log_redaction.workspace = true
 app_paths.workspace = true
-fontloader.workspace = true
 config.workspace = true
 auth.workspace = true
 content_resolver.workspace = true
@@ -47,7 +46,7 @@ regex = "1"
 vertex_shell.workspace = true
 vertex_theme.workspace = true
 # The binary forwards the engine's native link directives to Cargo so they reach the final link.
-sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "6a14e4f9080406a8d271fa20db75b5f162a96e29", features = ["prebuilt-deps", "bundled-openssl"] }
+sturdy-sys = { git = "https://github.com/sturdyfool10/sturdyengine5", rev = "0a83e95fa499dc86d266dd72acf5baeb06ef5e99", features = ["prebuilt-deps", "bundled-openssl"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = "0.6.2"

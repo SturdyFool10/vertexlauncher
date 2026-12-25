@@ -2,10 +2,7 @@
 //!
 //! What the game's text can do, and what is drawn:
 //! * colour: yes; a run with no colour of its own takes the surface's text colour (which is where `§r` lands);
-//! * bold and italic: the font's own face when it has one (a variable font's weight / slant axes, or an installed
-//!   family's bold / italic face; see `fonts::register_styled_faces`), decided per font when the fonts are set up. What
-//!   the font cannot make, the engine synthesises (`TextStyle::synthetic_bold` / `synthetic_italic`), as the bundled
-//!   Maple Mono, a static regular face, needs for both;
+//! * bold and italic: synthesised by the engine (`TextStyle::synthetic_bold` / `synthetic_italic`) on its regular face;
 //! * underline and strikethrough: the engine's text decoration, in the run's colour;
 //! * obfuscated (`§k`): as the game does it, every letter except the space is swapped, on every frame, for a random
 //!   letter *of the same width*. Which letters have that width depends on the letter and the font: in the game's own
@@ -15,29 +12,19 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use launcher_ui::mc_text::{Span, Style};
 use vertex_shell::sturdy::glam::Vec4;
 use vertex_shell::sturdy::ui::{TextDecoration, TextStyle, Ui};
 
-use super::fonts;
-use super::kit::{self, Kit};
+use super::kit;
 
 /// The colour a run is drawn in: its own, or `default`.
 pub fn color_of(style: &Style, default: Vec4) -> Vec4 {
     style.color.map_or(default, |[r, g, b]| {
         Vec4::new(f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, default.w)
     })
-}
-
-/// Bumped when the fonts change, so the width tables measured in the old fonts are measured again.
-static FONT_EPOCH: AtomicU32 = AtomicU32::new(0);
-
-/// Call when the UI fonts are (re)registered.
-pub fn fonts_changed() {
-    FONT_EPOCH.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Letters obfuscated text can turn into: printable ASCII, Latin-1, Greek, Cyrillic, kana and a block of common CJK,
@@ -91,7 +78,7 @@ impl WidthTable {
 }
 
 thread_local! {
-    static TABLES: RefCell<HashMap<(u32, u16, u16), WidthTable>> = RefCell::new(HashMap::new());
+    static TABLES: RefCell<HashMap<(u16, u16), WidthTable>> = RefCell::new(HashMap::new());
     static RNG: Cell<u64> = Cell::new(
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0x9E37_79B9_7F4A_7C15, |since| since.as_nanos() as u64) | 1
     );
@@ -114,7 +101,7 @@ fn random() -> u64 {
 /// one with only a few of its width cycles through just those: the replacement depends on what it replaces.
 /// Called on every frame, and picks again each time.
 fn scramble(ui: &Ui<'_>, style: &TextStyle, text: &str) -> String {
-    let key = (FONT_EPOCH.load(Ordering::Relaxed), style.font_id, style.font_size);
+    let key = (style.font_id, style.font_size);
     TABLES.with(|tables| {
         let mut tables = tables.borrow_mut();
         let table = tables.entry(key).or_insert_with(|| WidthTable::build(ui, style));
@@ -134,46 +121,19 @@ fn scramble(ui: &Ui<'_>, style: &TextStyle, text: &str) -> String {
     })
 }
 
-/// The font a run is drawn with, whether the bold has to be faked and whether the italic does. `font_id` is the role's
-/// regular font; the styled faces the font really has (`kit.styled_faces`) are used, and what no face carries is
-/// synthesised by the engine (`TextStyle::synthetic_bold` / `synthetic_italic`).
-fn face_for(kit: &Kit, font_id: u16, style: &Style) -> (u16, bool, bool) {
-    let Some(slot) = fonts::styled_slot(font_id) else {
-        return (font_id, style.bold, style.italic);
-    };
-    let have = kit.styled_faces[slot];
-    let pick = |variant: usize| fonts::styled_face_id(slot, variant);
-    match (style.bold, style.italic) {
-        (false, false) => (font_id, false, false),
-        (true, false) => {
-            if have[0] { (pick(0), false, false) } else { (font_id, true, false) }
-        }
-        (false, true) => {
-            if have[1] { (pick(1), false, false) } else { (font_id, false, true) }
-        }
-        (true, true) => {
-            if have[2] {
-                (pick(2), false, false)
-            } else if have[1] {
-                // Italic is the face; the bold is synthesised on top of it.
-                (pick(1), true, false)
-            } else if have[0] {
-                (pick(0), false, true)
-            } else {
-                (font_id, true, true)
-            }
-        }
-    }
+/// `base` with the bold and italic of a run, which the engine synthesises on its regular face.
+fn face_of(base: &TextStyle, style: &Style) -> TextStyle {
+    TextStyle { synthetic_bold: style.bold, synthetic_italic: style.italic, ..*base }
 }
 
 /// `spans` cut so the line is no wider than `max_width` when drawn with `base`: the run that would run over is
 /// shortened with an ellipsis and the rest dropped.
-pub fn fit(ui: &Ui<'_>, kit: &Kit, spans: &[Span], base: &TextStyle, max_width: f32) -> Vec<Span> {
+pub fn fit(ui: &Ui<'_>, spans: &[Span], base: &TextStyle, max_width: f32) -> Vec<Span> {
     let mut out = Vec::with_capacity(spans.len());
     let mut used = 0.0_f32;
     for span in spans {
-        // Measured in the face the run is drawn with: an italic or bold face can be wider.
-        let style = TextStyle { font_id: face_for(kit, base.font_id, &span.style).0, ..*base };
+        // Measured as the run is drawn: bold text is wider.
+        let style = face_of(base, &span.style);
         let width = ui.measure_text(&style, &span.text).x;
         if used + width <= max_width {
             used += width;
@@ -188,22 +148,18 @@ pub fn fit(ui: &Ui<'_>, kit: &Kit, spans: &[Span], base: &TextStyle, max_width: 
 }
 
 /// Draws `spans` one after another in the row that is open; `base` gives the font, size and, for runs with no colour,
-/// the colour. Bold and italic the font has no face for, underline and strikethrough are all the engine's own text styling.
-pub fn draw(ui: &mut Ui<'_>, kit: &Kit, _id: &str, spans: &[Span], base: &TextStyle) {
+/// the colour. Bold, italic, underline and strikethrough are all the engine's own text styling.
+pub fn draw(ui: &mut Ui<'_>, _id: &str, spans: &[Span], base: &TextStyle) {
     for span in spans {
-        let (font_id, synthetic_bold, synthetic_italic) = face_for(kit, base.font_id, &span.style);
         let s = &span.style;
         let style = TextStyle {
             color: color_of(s, base.color),
-            font_id,
-            synthetic_bold,
-            synthetic_italic,
             decoration: TextDecoration {
                 underline: s.underline,
                 line_through: s.strikethrough,
                 ..TextDecoration::default()
             },
-            ..*base
+            ..face_of(base, s)
         };
         let shown = if s.obfuscated {
             scramble(ui, &style, &span.text)

@@ -1,7 +1,7 @@
 //! The "Default: ..." text in the launcher settings tooltips must match what the config and text
 //! renderer really default to, so a changed default can't leave a stale tooltip behind.
 
-use config::{Config, FloatSettingId, IntSettingId, TextSettingId};
+use config::{Config, FloatSettingId, IntSettingId};
 
 fn tooltip(text: Option<&'static str>) -> &'static str {
     text.expect("setting has a tooltip")
@@ -24,7 +24,7 @@ fn toggle_tooltips_state_the_real_default() {
 #[test]
 fn numeric_tooltips_state_the_real_default() {
     let config = Config::default();
-    let cases: [(&str, String); 8] = [
+    let cases: [(&str, String); 7] = [
         (
             tooltip(FloatSettingId::UiFontSize.spec().info_tooltip),
             format!("Default: {}.", config.ui_font_size()),
@@ -57,10 +57,6 @@ fn numeric_tooltips_state_the_real_default() {
             format!("Default: {}.", config.notification_fade_out_seconds()),
         ),
         (
-            tooltip(IntSettingId::UiFontWeight.spec().info_tooltip),
-            format!("Default: {}.", config.ui_font_weight()),
-        ),
-        (
             tooltip(IntSettingId::FrameLimitFps.spec().info_tooltip),
             format!("Default: {}.", config.frame_limit_fps()),
         ),
@@ -86,24 +82,4 @@ fn numeric_tooltips_state_the_real_default() {
             "{tip:?} should end with {expected:?}"
         );
     }
-}
-
-#[test]
-fn open_type_tooltips_list_the_real_default_features() {
-    let defaults = config::DEFAULT_OPEN_TYPE_FEATURE_TAGS;
-    let list = tooltip(TextSettingId::OpenTypeFeaturesToEnable.spec().info_tooltip);
-    assert!(
-        list.contains(defaults),
-        "{list:?} should mention {defaults:?}"
-    );
-    let toggle = tooltip(
-        config::ToggleSettingId::OpenTypeFeaturesEnabled
-            .spec()
-            .info_tooltip,
-    );
-    assert!(
-        toggle.contains(defaults),
-        "{toggle:?} should mention {defaults:?}"
-    );
-    assert_eq!(Config::default().open_type_features_to_enable(), "");
 }

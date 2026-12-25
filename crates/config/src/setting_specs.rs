@@ -8,8 +8,7 @@ use crate::{
     SKIN_PREVIEW_MOTION_BLUR_SHUTTER_FRAMES_MAX, SKIN_PREVIEW_MOTION_BLUR_SHUTTER_FRAMES_MIN,
     SKIN_PREVIEW_MOTION_BLUR_SHUTTER_FRAMES_STEP, SKIN_PREVIEW_MSAA_SAMPLES_MAX,
     SKIN_PREVIEW_MSAA_SAMPLES_MIN, SKIN_PREVIEW_MSAA_SAMPLES_STEP, UI_FONT_SIZE_MAX,
-    UI_FONT_SIZE_MIN, UI_FONT_SIZE_STEP, UI_FONT_WEIGHT_MAX, UI_FONT_WEIGHT_MIN,
-    UI_FONT_WEIGHT_STEP,
+    UI_FONT_SIZE_MIN, UI_FONT_SIZE_STEP,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,7 +17,6 @@ pub enum ToggleSettingId {
     StreamerModeEnabled,
     ObsDetectionEnabled,
     LazyAccountRefresh,
-    OpenTypeFeaturesEnabled,
     NotificationExpiryBarsEmptyLeft,
     SkinPreviewFreshFormatEnabled,
     SkinPreview3dLayersEnabled,
@@ -79,13 +77,6 @@ impl ToggleSettingId {
                 label: src!("Lazy Account Refresh"),
                 info_tooltip: Some(
                     src!("Renews an account's Microsoft/Minecraft sign-in only when something needs it, and only for the active account: right before launching a game, or when you open something that needs you signed in, such as the Skins screen. Nothing is renewed at startup and your other accounts are left alone until you switch to them. Off renews every saved account when the launcher starts. Renewing the active account yourself from the account menu still works either way. Default: Off."),
-                ),
-            },
-            ToggleSettingId::OpenTypeFeaturesEnabled => ToggleSettingSpec {
-                id: ToggleSettingId::OpenTypeFeaturesEnabled,
-                label: src!("Enable OpenType Features"),
-                info_tooltip: Some(
-                    src!("Turns on OpenType font features (kerning, ligatures, alternates, number styles) for launcher text. The features used are the tags listed below; if that list is empty, the built-in list is used: kern, liga, calt, onum, pnum. Default: On."),
                 ),
             },
             ToggleSettingId::NotificationExpiryBarsEmptyLeft => ToggleSettingSpec {
@@ -234,7 +225,6 @@ impl ToggleSettingId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropdownSettingId {
-    UiFontFamily,
     WindowTransparency,
     GraphicsAdapterPreferenceType,
     GraphicsAdapterPreference,
@@ -252,13 +242,6 @@ impl DropdownSettingId {
     /// Returns static metadata used to render this dropdown setting.
     pub const fn spec(self) -> DropdownSettingSpec {
         match self {
-            DropdownSettingId::UiFontFamily => DropdownSettingSpec {
-                id: DropdownSettingId::UiFontFamily,
-                label: src!("UI Font"),
-                info_tooltip: Some(
-                    src!("The main font for launcher text. Each text style (headings, body, buttons) can override it in the font settings below. Default: Maple Mono NF (included)."),
-                ),
-            },
             DropdownSettingId::WindowTransparency => DropdownSettingSpec {
                 id: DropdownSettingId::WindowTransparency,
                 label: src!("Window Transparency"),
@@ -359,7 +342,6 @@ impl FloatSettingId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IntSettingId {
-    UiFontWeight,
     FrameLimitFps,
     SkinPreviewMsaaSamples,
     SkinPreviewMotionBlurSampleCount,
@@ -379,16 +361,6 @@ impl IntSettingId {
     /// Returns static metadata used to render this integer setting.
     pub const fn spec(self) -> IntSettingSpec {
         match self {
-            IntSettingId::UiFontWeight => IntSettingSpec {
-                id: IntSettingId::UiFontWeight,
-                label: src!("UI Font Weight"),
-                info_tooltip: Some(
-                    src!("Font weight from 100 (thin) to 900 (black), in steps of 100; 400 is regular and 700 is bold. Fonts that lack the chosen weight may look different. Default: 400."),
-                ),
-                min: UI_FONT_WEIGHT_MIN,
-                max: UI_FONT_WEIGHT_MAX,
-                step: UI_FONT_WEIGHT_STEP,
-            },
             IntSettingId::FrameLimitFps => IntSettingSpec {
                 id: IntSettingId::FrameLimitFps,
                 label: src!("Frame Limit FPS"),
@@ -418,33 +390,6 @@ impl IntSettingId {
                 min: SKIN_PREVIEW_MOTION_BLUR_SAMPLE_COUNT_MIN,
                 max: SKIN_PREVIEW_MOTION_BLUR_SAMPLE_COUNT_MAX,
                 step: SKIN_PREVIEW_MOTION_BLUR_SAMPLE_COUNT_STEP,
-            },
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TextSettingId {
-    OpenTypeFeaturesToEnable,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct TextSettingSpec {
-    pub id: TextSettingId,
-    pub label: &'static str,
-    pub info_tooltip: Option<&'static str>,
-}
-
-impl TextSettingId {
-    /// Returns static metadata used to render this text setting.
-    pub const fn spec(self) -> TextSettingSpec {
-        match self {
-            TextSettingId::OpenTypeFeaturesToEnable => TextSettingSpec {
-                id: TextSettingId::OpenTypeFeaturesToEnable,
-                label: src!("OpenType Features to Enable"),
-                info_tooltip: Some(
-                    src!("Comma-separated four-letter OpenType feature tags, for example: liga, calt, ss01. Leave empty to use the built-in list. Only has an effect when OpenType features are enabled above, and only for fonts that provide those features. Default: empty (uses kern, liga, calt, onum, pnum)."),
-                ),
             },
         }
     }

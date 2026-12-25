@@ -34,6 +34,9 @@ pub struct ShellConfig {
     pub size: (u32, u32),
     pub decorated: bool,
     pub transparent: bool,
+    /// A colour emoji font the engine's default UI font draws emoji with. Read in place for the whole run, so it is a static (`include_bytes!`).
+    /// (Latin and CJK text need nothing: the engine carries Maple Mono NF and its Chinese set.)
+    pub emoji_font: Option<&'static [u8]>,
 }
 
 impl ShellConfig {
@@ -44,6 +47,7 @@ impl ShellConfig {
             size: (1280, 800),
             decorated: false,
             transparent: true,
+            emoji_font: None,
         }
     }
 }
@@ -160,12 +164,17 @@ struct Shell<F> {
     effect_polls_left: u8,
     /// The window is hidden because a game is running.
     handed_off: bool,
+    /// The emoji font the engine's default UI font is given in `init`.
+    emoji_font: Option<&'static [u8]>,
 }
 
 impl<F> Shell<F> {
     fn apply_pending(&mut self, engine: &mut Engine<'_>, window_id: u64) {
         let appliers = self.appliers.get_or_insert_with(|| Appliers::new(window_id));
-        if let Some(new) = lock(&self.bridge.pending).take() {
+        // Taken out of the mutex first: the apply below takes tens of milliseconds on the first frame, and the UI thread's `submit` waits on this
+        // mutex, so holding it across the apply (as `if let Some(new) = lock(..).take()` does) froze the first frame in `commit`.
+        let pending = lock(&self.bridge.pending).take();
+        if let Some(new) = pending {
             let diff = match &self.applied {
                 Some(old) => old.diff(&new),
                 None => SettingsDiff::all(),
@@ -178,6 +187,7 @@ impl<F> Shell<F> {
                 lock(&self.bridge.results).extend(results);
             }
             self.applied = Some(new);
+            watchdog::step("settings applied to the engine");
         }
         if appliers.poll_hdr_metadata(engine) {
         }
@@ -202,6 +212,10 @@ where
     fn init(&mut self, engine: &mut Engine<'_>) -> Result<(), Error> {
         watchdog::step("engine started (device and window created)");
         engine.set_frame_mode(FrameMode::Continuous);
+        // The engine builds the text stack itself (its own Maple Mono NF with the Chinese set); emoji are the glyphs it does not carry.
+        if let Err(err) = engine.set_default_ui_font_fallbacks(self.emoji_font, None) {
+            tracing::warn!(target: "vertex_shell", "Could not give the engine's default font its emoji font: {err}");
+        }
         if let Some(mut draw) = self.draw.take() {
             ui::install_draw_hook(move |ui| {
                 watchdog::frame_begin();
@@ -309,7 +323,15 @@ where
         // The window is created able to become translucent; the applier then sets the real state live.
         .transparent(config.transparent || translucent)
         .transparent_composition(config.transparent || translucent);
-    let code = sturdy::run(runtime, Shell { draw: Some(draw), bridge, applied: None, appliers: None, effect_polls_left: 0, handed_off: false });
+    let code = sturdy::run(runtime, Shell {
+            draw: Some(draw),
+            bridge,
+            applied: None,
+            appliers: None,
+            effect_polls_left: 0,
+            handed_off: false,
+            emoji_font: config.emoji_font,
+        });
     watchdog::stop();
     code
 }

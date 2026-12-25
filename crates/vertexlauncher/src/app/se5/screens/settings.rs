@@ -7,7 +7,7 @@ use std::path::Path;
 use config::{
     Config, FloatSettingId, GraphicsAdapterPreferenceType, GraphicsAdapterProfile,
     GraphicsApiPreference, IntSettingId, JavaRuntimeVersion, NotificationEasing, RoleOverride,
-    SkinPreviewAaMode, SkinPreviewTexelAaMode, SvgAaMode, TextRenderingPath, TextSettingId,
+    SkinPreviewAaMode, SkinPreviewTexelAaMode, SvgAaMode,
     ToggleSettingId, WindowTransparency,
 };
 use launcher_ui::java_actions::{self, JavaActionKind};
@@ -749,6 +749,7 @@ fn graphics_keywords() -> Vec<String> {
 fn skin_preview_keywords() -> Vec<String> {
     use vertex_i18n::t;
     vec![
+        tr!("Skin Preview").into_owned(),
         t(IntSettingId::SkinPreviewMsaaSamples.spec().label).into_owned(),
         t(ToggleSettingId::SkinPreviewFreshFormatEnabled.spec().label).into_owned(),
         t(ToggleSettingId::SkinPreview3dLayersEnabled.spec().label).into_owned(),
@@ -811,21 +812,7 @@ fn section_keywords(id: &str) -> Vec<String> {
             float(FloatSettingId::NotificationFadeOutSeconds),
             tr!("Notification Fade Out Easing").into_owned(),
         ],
-        "text" => vec![
-            t(config::DropdownSettingId::UiFontFamily.spec().label).into_owned(),
-            float(FloatSettingId::UiFontSize),
-            int(IntSettingId::UiFontWeight),
-            toggle(ToggleSettingId::OpenTypeFeaturesEnabled),
-            t(TextSettingId::OpenTypeFeaturesToEnable.spec().label).into_owned(),
-            tr!("Emoji Font").into_owned(),
-            tr!("CJK Font").into_owned(),
-            tr!("Text Rendering Path").into_owned(),
-            tr!("Size").into_owned(),
-            tr!("Weight").into_owned(),
-            tr!("Font").into_owned(),
-            tr!("CJK font").into_owned(),
-            tr!("Emoji font").into_owned(),
-        ],
+        "text" => vec![float(FloatSettingId::UiFontSize), tr!("Size").into_owned()],
         "discord" => vec![toggle(ToggleSettingId::DiscordRichPresenceEnabled)],
         "sync" => vec![
             toggle(ToggleSettingId::SyncServersEnabled),
@@ -1005,24 +992,6 @@ fn ints(ui: &mut Ui<'_>, kit: &mut Kit, config: &mut Config, ids: &[IntSettingId
                 |value| format!("{value:.0}"),
             ) {
                 *value = next.round() as i32;
-            }
-        });
-    }
-}
-
-fn texts(ui: &mut Ui<'_>, kit: &mut Kit, config: &mut Config, ids: &[TextSettingId]) {
-    for wanted in ids {
-        config.for_each_text_mut(|spec, value| {
-            if spec.id == *wanted {
-                kit.text_setting(
-                    ui,
-                    &format!("settings::text::{:?}", spec.id),
-                    spec.label,
-                    spec.info_tooltip,
-                    value,
-                    "",
-                    false,
-                );
             }
         });
     }
@@ -1215,110 +1184,12 @@ fn privacy(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
 // -- Text -----------------------------------------------------------------------------------------------------------
 
 fn text(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
-    let options = state.font_options.clone();
-    let spec = config::DropdownSettingId::UiFontFamily.spec();
-    let current = options
-        .ui
-        .iter()
-        .position(|family| family.matches(&state.config.ui_font_family()))
-        .unwrap_or(0);
-    let mut chosen = None;
-    kit.setting_row(
-        ui,
-        "settings::ui-font-row",
-        spec.label,
-        spec.info_tooltip,
-        |kit, ui| {
-            chosen = kit.dropdown(ui, "settings::ui-font", current, &options.ui_labels, 320.0);
-        },
-    );
-    if let Some(family) = chosen.and_then(|index| options.ui.get(index).cloned()) {
-        state
-            .config
-            .for_each_dropdown_mut(|_, value| *value = family.clone());
-    }
     floats(ui, kit, &mut state.config, &[FloatSettingId::UiFontSize]);
-    ints(ui, kit, &mut state.config, &[IntSettingId::UiFontWeight]);
-
-    let current = options
-        .emoji
-        .iter()
-        .position(|family| family.matches(&state.config.ui_emoji_font_family()))
-        .unwrap_or(0);
-    let mut chosen = None;
-    kit.setting_row(
-        ui,
-        "settings::emoji-font-row",
-        &tr!("Emoji Font"),
-        Some(&tr!("The font colour emoji are drawn with.")),
-        |kit, ui| {
-            chosen = kit.dropdown(
-                ui,
-                "settings::emoji-font",
-                current,
-                &options.emoji_labels,
-                320.0,
-            );
-        },
-    );
-    if let Some(family) = chosen.and_then(|index| options.emoji.get(index).cloned()) {
-        state.config.set_ui_emoji_font_family(family);
-    }
-    let current = options
-        .cjk
-        .iter()
-        .position(|family| family.matches(&state.config.ui_cjk_font_family()))
-        .unwrap_or(0);
-    let mut chosen = None;
-    kit.setting_row(
-        ui,
-        "settings::cjk-font-row",
-        &tr!("CJK Font"),
-        Some(&tr!("The font Chinese, Japanese and Korean text falls back to.")),
-        |kit, ui| {
-            chosen = kit.dropdown(
-                ui,
-                "settings::cjk-font",
-                current,
-                &options.cjk_labels,
-                320.0,
-            );
-        },
-    );
-    if let Some(family) = chosen.and_then(|index| options.cjk.get(index).cloned()) {
-        state.config.set_ui_cjk_font_family(family);
-    }
-    if let Some(path) = kit.choice_setting(
-        ui,
-        "settings::text-path",
-        &tr!("Text Rendering Path"),
-        Some(&tr!("Controls how glyphs are rasterized for the launcher UI. Auto keeps the default path. SDF/MSDF are mainly useful for testing the new text pipeline. Default: Auto.")),
-        state.config.text_rendering_path(),
-        &TextRenderingPath::ALL,
-        |path| path.label().to_owned(),
-    ) {
-        state.config.set_text_rendering_path(path);
-    }
-
     typography(ui, kit, state);
-
-    toggles(
-        ui,
-        kit,
-        &mut state.config,
-        &[ToggleSettingId::OpenTypeFeaturesEnabled],
-    );
-    texts(
-        ui,
-        kit,
-        &mut state.config,
-        &[TextSettingId::OpenTypeFeaturesToEnable],
-    );
 }
 
 fn typography(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
-    let keywords = [tr!("Size"), tr!("Weight"), tr!("Font"), tr!("CJK font"), tr!("Emoji font")]
-        .map(std::borrow::Cow::into_owned);
+    let keywords = [tr!("Size")].map(std::borrow::Cow::into_owned);
     group(ui, kit, "settings::text-styles", &tr!("Text styles"), &keywords, |ui, kit| {
         typography_body(ui, kit, state)
     });
@@ -1347,22 +1218,13 @@ fn group(
 }
 
 fn typography_body(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
-    kit.text(ui, TextRole::Muted, &tr!("Size, weight, and font for each kind of text. These stack with the UI font size and weight above."));
-    let options = state.font_options.clone();
-    let mut font_labels = vec![tr!("Launcher UI font (default)").into_owned()];
-    font_labels.extend(options.ui_labels.iter().cloned());
-    let mut cjk_labels = vec![tr!("Use general CJK font").into_owned()];
-    cjk_labels.extend(options.cjk_labels.iter().cloned());
-    let mut emoji_labels = vec![tr!("Use general emoji font").into_owned()];
-    emoji_labels.extend(options.emoji_labels.iter().cloned());
-
+    kit.text(ui, TextRole::Muted, &tr!("The size of each kind of text. These stack with the UI font size above."));
     for role in config::TextRole::ALL {
         let defaults = role.defaults();
         let current = state.config.typography().override_for(role);
-        let mut next = current.clone();
         let slug = role.slug();
         kit.text(ui, TextRole::Body, role.label());
-        if let Some(size) = kit.slider_setting(
+        let size = kit.slider_setting(
             ui,
             &format!("settings::type::{slug}::size"),
             &tr!("Size"),
@@ -1372,102 +1234,14 @@ fn typography_body(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
             f64::from(config::ROLE_FONT_SIZE_MAX),
             f64::from(config::ROLE_FONT_SIZE_STEP),
             |value| format!("{value:.1}"),
-        ) {
-            next.size = Some(size as f32);
-        }
-        if let Some(weight) = kit.slider_setting(
-            ui,
-            &format!("settings::type::{slug}::weight"),
-            &tr!("Weight"),
-            Some(&tr!("Font weight from 100 (thin) to 900 (black), in steps of 100; 400 is regular and 700 is bold. Fonts that lack the chosen weight may look different. Default: 400.")),
-            f64::from(current.weight.unwrap_or(defaults.weight)),
-            f64::from(config::UI_FONT_WEIGHT_MIN),
-            f64::from(config::UI_FONT_WEIGHT_MAX),
-            f64::from(config::UI_FONT_WEIGHT_STEP),
-            |value| format!("{value:.0}"),
-        ) {
-            next.weight = Some(weight.round() as i32);
-        }
-        let font_index = current
-            .font_family
-            .as_deref()
-            .and_then(|name| {
-                options
-                    .ui
-                    .iter()
-                    .position(|font| font.matches_name(name))
-                    .map(|index| index + 1)
-            })
-            .unwrap_or(0);
-        let mut chosen = None;
-        kit.setting_row(
-            ui,
-            &format!("settings::type::{slug}::font-row"),
-            &tr!("Font"),
-            Some(&tr!("Font family used for this text role.")),
-            |kit, ui| {
-                chosen = kit.dropdown(
-                    ui,
-                    &format!("settings::type::{slug}::font"),
-                    font_index,
-                    &font_labels,
-                    300.0,
-                );
-            },
         );
-        if let Some(index) = chosen {
-            next.font_family = index
-                .checked_sub(1)
-                .and_then(|i| options.ui.get(i))
-                .map(|font| font.label().to_owned());
-        }
-        let cjk_names: Vec<&str> = options
-            .cjk
-            .iter()
-            .map(config::UiCjkFontFamily::family_name)
-            .collect();
-        let cjk_index = script_index(current.cjk_font_family.as_deref(), &cjk_names);
-        let mut chosen = None;
-        kit.setting_row(
-            ui,
-            &format!("settings::type::{slug}::cjk-row"),
-            &tr!("CJK font"),
-            Some(&tr!("Font for Chinese, Japanese and Korean characters in this kind of text. Leave on the general setting to follow the CJK Font choice above.")),
-            |kit, ui| chosen = kit.dropdown(ui, &format!("settings::type::{slug}::cjk"), cjk_index, &cjk_labels, 300.0),
-        );
-        if let Some(index) = chosen {
-            next.cjk_font_family = index
-                .checked_sub(1)
-                .and_then(|i| cjk_names.get(i))
-                .map(|name| (*name).to_owned());
-        }
-        let emoji_names: Vec<&str> = options
-            .emoji
-            .iter()
-            .map(config::UiEmojiFontFamily::family_name)
-            .collect();
-        let emoji_index = script_index(current.emoji_font_family.as_deref(), &emoji_names);
-        let mut chosen = None;
-        kit.setting_row(
-            ui,
-            &format!("settings::type::{slug}::emoji-row"),
-            &tr!("Emoji font"),
-            Some(&tr!("Font for emoji in this kind of text. Leave on the general setting to follow the Emoji Font choice above.")),
-            |kit, ui| chosen = kit.dropdown(ui, &format!("settings::type::{slug}::emoji"), emoji_index, &emoji_labels, 300.0),
-        );
-        if let Some(index) = chosen {
-            next.emoji_font_family = index
-                .checked_sub(1)
-                .and_then(|i| emoji_names.get(i))
-                .map(|name| (*name).to_owned());
-        }
         if kit.neutral_button(ui, &format!("settings::type::{slug}::reset"), &tr!("Reset to default")) {
             state.config.typography_mut().reset(role);
-        } else if next != current {
+        } else if let Some(size) = size {
             state
                 .config
                 .typography_mut()
-                .set_override(role, normalize_override(next, defaults));
+                .set_override(role, normalize_override(RoleOverride { size: Some(size as f32) }, defaults));
         }
         kit.separator(ui);
     }
@@ -1481,20 +1255,7 @@ fn normalize_override(mut value: RoleOverride, defaults: config::RoleDefaults) -
     {
         value.size = None;
     }
-    if value.weight == Some(defaults.weight) {
-        value.weight = None;
-    }
     value
-}
-
-fn script_index(current: Option<&str>, names: &[&str]) -> usize {
-    current
-        .and_then(|name| {
-            names
-                .iter()
-                .position(|candidate| candidate.eq_ignore_ascii_case(name))
-        })
-        .map_or(0, |index| index + 1)
 }
 
 // -- Graphics -------------------------------------------------------------------------------------------------------
@@ -2640,8 +2401,6 @@ mod tests {
         config.for_each_toggle_mut(|spec, _| missing.push(spec.label));
         config.for_each_float_mut(|spec, _| missing.push(spec.label));
         config.for_each_int_mut(|spec, _| missing.push(spec.label));
-        config.for_each_text_mut(|spec, _| missing.push(spec.label));
-        config.for_each_dropdown_mut(|spec, _| missing.push(spec.label));
         // Not drawn on the page (the adapter profile choice stands for it), so there is nothing to find.
         missing.retain(|label| *label != config::ToggleSettingId::LowPowerGpuPreferred.spec().label);
         missing.retain(|label| !keywords.iter().any(|keyword| keyword == label));

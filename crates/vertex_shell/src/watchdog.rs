@@ -105,25 +105,42 @@ pub fn frame_end() {
         marks.step = "frame finished";
         marks.step_at = Instant::now();
         if first {
-            let total = marks.step_at.duration_since(marks.started);
-            let mut previous = Duration::ZERO;
-            let steps: Vec<String> = marks
-                .timeline
-                .iter()
-                .map(|(name, at)| {
-                    let took = at.saturating_sub(previous);
-                    previous = *at;
-                    format!("{name} @{:.1}ms (+{:.1}ms)", at.as_secs_f64() * 1000.0, took.as_secs_f64() * 1000.0)
-                })
-                .collect();
-            tracing::info!(
-                target: "vertexlauncher/startup",
-                "First frame drawn {:.1}ms after launch (a 60 Hz display frame is 16.7ms): {}",
-                total.as_secs_f64() * 1000.0,
-                steps.join("; ")
-            );
+            log_timeline(marks, "First frame presented", "the window had something to show");
         }
     });
+}
+
+/// The first frame that drew the real interface returned (the first presented frame may have been drawn before the app state was ready, so
+/// it did not). Logged once, with every step so far.
+pub fn interface_drawn() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        with_marks(|marks| {
+            marks.step = "interface drawn";
+            marks.step_at = Instant::now();
+            marks.timeline.push(("interface drawn", marks.step_at.duration_since(marks.started)));
+            log_timeline(marks, "First interface frame drawn", "a 60 Hz display frame is 16.7ms");
+        });
+    });
+}
+
+/// One summary line, then the steps two to a line (the log cuts a long line short, which hid where startup spent its time).
+fn log_timeline(marks: &Marks, title: &str, note: &str) {
+    let total = marks.step_at.duration_since(marks.started);
+    tracing::info!(target: "vertexlauncher/startup", "{title} {:.1}ms after launch ({note}).", total.as_secs_f64() * 1000.0);
+    let mut previous = Duration::ZERO;
+    let steps: Vec<String> = marks
+        .timeline
+        .iter()
+        .map(|(name, at)| {
+            let took = at.saturating_sub(previous);
+            previous = *at;
+            format!("{name} @{:.1}ms (+{:.1}ms)", at.as_secs_f64() * 1000.0, took.as_secs_f64() * 1000.0)
+        })
+        .collect();
+    for pair in steps.chunks(2) {
+        tracing::info!(target: "vertexlauncher/startup", "  {}", pair.join("; "));
+    }
 }
 
 /// The engine logged an error. Only the last few are kept, and only to quote them if the UI never starts.

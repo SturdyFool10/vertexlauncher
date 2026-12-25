@@ -8,7 +8,9 @@ Use the MSVC target (for example: x86_64-pc-windows-msvc) so the Windows runtime
 mod app;
 
 fn main() -> std::process::ExitCode {
-    // First, so the startup timeline (logged when the first frame is out) counts from the start of `main`.
+    // Before any thread exists (it sets an environment variable), and before anything slow: the engine's GPU listing then overlaps the rest.
+    app::prepare_engine();
+    // Next, so the startup timeline (logged when the first frame is out) counts from the start of `main`.
     vertex_shell::watchdog::start();
     let log_path = app::init_tracing();
     vertex_shell::watchdog::step("logging ready");
@@ -24,6 +26,8 @@ fn main() -> std::process::ExitCode {
 
     // Fatal signals and Windows unhandled exceptions: the engine prints its scopes and native stack into the log.
     vertex_shell::sturdy::trace::install_crash_handler(log_path.as_deref());
+
+    vertex_shell::watchdog::step("command line checked, crash handler installed");
 
     let _single_instance_guard = match app::acquire_single_instance() {
         Ok(guard) => guard,
@@ -43,6 +47,7 @@ fn main() -> std::process::ExitCode {
         }
     };
 
+    vertex_shell::watchdog::step("single instance claimed");
     let result = app::run_se5();
     match result {
         Ok(code) => code,

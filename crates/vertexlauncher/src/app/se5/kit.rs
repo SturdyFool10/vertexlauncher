@@ -37,6 +37,9 @@ pub const SPACE_SM: u16 = 8;
 pub const SPACE_MD: u16 = 12;
 pub const SPACE_LG: u16 = 16;
 pub const SPACE_XL: u16 = 24;
+/// The engine's own UI font (id 0): the only font the launcher draws with. The engine builds its stack (see `vertex_shell::ShellConfig`).
+pub const ENGINE_FONT: u16 = 0;
+
 pub const CORNER: f32 = 14.0;
 
 /// How far to inset a clipped area inside a container with `radius` corners so the clip, which is always a rectangle, stays inside
@@ -545,8 +548,6 @@ pub struct Kit {
     pub heads: super::avatar::AvatarHeads,
     /// The picture on the skins screen's "Random" cape tile.
     pub cape_dice: super::cape_dice::CapeDiceFx,
-    /// Which bold/italic faces the current font has, per styled role (see `fonts::StyledFaces`).
-    pub styled_faces: super::fonts::StyledFaces,
     buttons: HashMap<String, ButtonState>,
     toggles: HashMap<String, ToggleState>,
     sliders: HashMap<String, SliderState>,
@@ -608,7 +609,6 @@ impl Kit {
             images: ImageCache::default(),
             heads: Default::default(),
             cape_dice: Default::default(),
-            styled_faces: Default::default(),
             buttons: HashMap::new(),
             toggles: HashMap::new(),
             sliders: HashMap::new(),
@@ -872,17 +872,11 @@ impl Kit {
         let scale = self.font_size / 18.0;
         TextStyle {
             color,
-            font_id: super::fonts::role_font_id(config_role),
             font_size: (resolved.size * scale).round().clamp(8.0, 96.0) as u16,
             line_height: (resolved.line_height * scale).round().clamp(0.0, 200.0) as u16,
             letter_spacing: resolved.letter_spacing.max(0.0).round() as u16,
             ..TextStyle::default()
         }
-    }
-
-    /// The engine font id text inputs and dropdown options use.
-    fn input_font(&self) -> u16 {
-        super::fonts::role_font_id(config::TextRole::Input)
     }
 
     pub fn text(&self, ui: &mut Ui<'_>, role: TextRole, text: &str) {
@@ -970,7 +964,6 @@ impl Kit {
             &TextStyle {
                 color,
                 font_size: self.px(scale),
-                font_id: super::fonts::role_font_id(config::TextRole::Body),
                 ..TextStyle::default()
             },
         );
@@ -2387,7 +2380,7 @@ impl Kit {
         filter: InputFilter,
     ) -> vertex_shell::sturdy::widgets::TextInputResult {
         let mut style = self.palette.text_input(
-            self.input_font(),
+            ENGINE_FONT,
             self.typography
                 .resolve(config::TextRole::Input)
                 .size
@@ -2766,7 +2759,7 @@ impl Kit {
         lines: u16,
     ) -> bool {
         let mut style = self.palette.text_input(
-            self.input_font(),
+            ENGINE_FONT,
             self.typography
                 .resolve(config::TextRole::Input)
                 .size
@@ -2893,7 +2886,7 @@ impl Kit {
     /// Text the user can select and copy but not edit (paths, codes, log lines).
     pub fn selectable_text(&mut self, ui: &mut Ui<'_>, id: &str, value: &str, width: Sizing) {
         let mut style = self.palette.text_input(
-            self.input_font(),
+            ENGINE_FONT,
             self.typography
                 .resolve(config::TextRole::Input)
                 .size

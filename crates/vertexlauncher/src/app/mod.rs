@@ -36,5 +36,5 @@ use self::import_flow::*;
 pub use single_instance::{SingleInstanceError, acquire_single_instance};
 pub(self) use startup::InitialInstanceInstallResult;
 pub use startup::{
-    RunError, init_tracing, maybe_run_cli_command, run_se5,
+    RunError, init_tracing, maybe_run_cli_command, prepare_engine, run_se5,
 };

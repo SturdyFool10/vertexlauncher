@@ -5,7 +5,6 @@
 use vertex_shell::sturdy::markdown::{MarkdownEvent, MarkdownResources, MarkdownStyle, MarkdownView};
 use vertex_shell::sturdy::ui::Ui;
 
-use super::fonts;
 use super::kit::{Kit, TextRole};
 
 /// A parsed document and the engine's state for it (wrapping caches, selection).
@@ -40,15 +39,10 @@ impl Document {
     }
 }
 
-/// The engine's markdown style in the launcher's palette, with the bold and italic faces the current font really has
-/// (a face it lacks is the regular one, which the engine then synthesises).
+/// The engine's markdown style in the launcher's palette. Bold and italic are the regular font, which the engine synthesises.
 fn style(kit: &Kit) -> MarkdownStyle {
     let base = kit.style(TextRole::Small);
     let regular = base.font_id;
-    let face = |variant: usize| match fonts::styled_slot(regular) {
-        Some(slot) if kit.styled_faces[slot][variant] => fonts::styled_face_id(slot, variant),
-        _ => regular,
-    };
     let palette = &kit.palette;
     MarkdownStyle {
         text: palette.text,
@@ -59,10 +53,10 @@ fn style(kit: &Kit) -> MarkdownStyle {
         rule: palette.border_muted,
         font_size: base.font_size,
         regular_font: regular,
-        bold_font: face(0),
-        italic_font: face(1),
-        bold_italic_font: face(2),
-        mono_font: kit.style(TextRole::Code).font_id,
+        bold_font: regular,
+        italic_font: regular,
+        bold_italic_font: regular,
+        mono_font: regular,
         highlight_code: true,
         code_copy_button: true,
         ..MarkdownStyle::default()

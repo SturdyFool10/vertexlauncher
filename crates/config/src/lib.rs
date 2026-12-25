@@ -18,9 +18,7 @@ mod skin_preview_aa_mode;
 mod skin_preview_texel_aa_mode;
 mod console_log_level;
 mod svg_aa_mode;
-mod text_rendering_path;
 mod typography;
-mod ui_fonts;
 mod fullscreen_style;
 mod window_controls_style;
 mod window_transparency;
@@ -41,19 +39,17 @@ pub use macos_visual_effect_state::MacosVisualEffectState;
 pub use notification_easing::NotificationEasing;
 pub use setting_specs::{
     DropdownSettingId, DropdownSettingSpec, FloatSettingId, FloatSettingSpec, IntSettingId,
-    IntSettingSpec, TextSettingId, TextSettingSpec, ToggleSettingId, ToggleSettingSpec,
+    IntSettingSpec, ToggleSettingId, ToggleSettingSpec,
 };
 pub use settings_diff::{SettingsDiff, SettingsDomain};
 pub use skin_preview_aa_mode::SkinPreviewAaMode;
 pub use skin_preview_texel_aa_mode::SkinPreviewTexelAaMode;
 pub use console_log_level::ConsoleLogLevel;
 pub use svg_aa_mode::SvgAaMode;
-pub use text_rendering_path::TextRenderingPath;
 pub use typography::{
     ROLE_FONT_SIZE_MAX, ROLE_FONT_SIZE_MIN, ROLE_FONT_SIZE_STEP, ResolvedTypography, RoleDefaults,
     RoleOverride, TextRole, TypographySettings,
 };
-pub use ui_fonts::{UiCjkFontFamily, UiEmojiFontFamily, UiFontFamily};
 pub use fullscreen_style::FullscreenStyle;
 pub use window_controls_style::WindowControlsStyle;
 pub use window_transparency::WindowTransparency;
@@ -80,9 +76,6 @@ pub const DEFAULT_WINDOW_CORNER_RADIUS: u8 = 12;
 /// How strongly the Windows legacy blur and acrylic backdrops are tinted, in percent. 0 is untinted.
 pub const WINDOWS_BLUR_TINT_OPACITY_MIN: u8 = 0;
 pub const WINDOWS_BLUR_TINT_OPACITY_MAX: u8 = 100;
-pub const UI_FONT_WEIGHT_MIN: i32 = 100;
-pub const UI_FONT_WEIGHT_MAX: i32 = 900;
-pub const UI_FONT_WEIGHT_STEP: i32 = 100;
 pub const INSTANCE_DEFAULT_MAX_MEMORY_MIB_MIN: u128 = 512;
 pub const INSTANCE_DEFAULT_MAX_MEMORY_MIB_MAX: u128 = 1_048_576;
 pub const INSTANCE_DEFAULT_MAX_MEMORY_MIB_STEP: u128 = 256;
@@ -354,17 +347,11 @@ pub struct Config {
     #[serde(default)]
     sandbox: sandbox::SandboxSettings,
     theme_id: String,
-    open_type_features_enabled: bool,
-    open_type_features_to_enable: String,
     notification_expiry_bars_empty_left: bool,
     #[serde(default = "default_notification_fade_out_seconds")]
     notification_fade_out_seconds: f32,
     #[serde(default = "default_notification_easing")]
     notification_easing: NotificationEasing,
-    ui_font_family: UiFontFamily,
-    ui_emoji_font_family: UiEmojiFontFamily,
-    ui_cjk_font_family: UiCjkFontFamily,
-    text_rendering_path: TextRenderingPath,
     skin_preview_aa_mode: SkinPreviewAaMode,
     skin_preview_texel_aa_mode: SkinPreviewTexelAaMode,
     svg_aa_mode: SvgAaMode,
@@ -438,7 +425,6 @@ pub struct Config {
     debug_memory: bool,
     frame_limit_fps: i32,
     ui_font_size: f32,
-    ui_font_weight: i32,
     #[serde(default)]
     typography: TypographySettings,
     include_snapshots_and_betas: bool,
@@ -634,38 +620,6 @@ impl Config {
 
     pub fn discord_rich_presence_enabled(&self) -> bool {
         self.discord_rich_presence_enabled
-    }
-
-    /// Returns currently selected UI font family.
-    pub fn ui_font_family(&self) -> UiFontFamily {
-        self.ui_font_family.clone()
-    }
-
-    /// Returns currently selected emoji font family.
-    pub fn ui_emoji_font_family(&self) -> UiEmojiFontFamily {
-        self.ui_emoji_font_family.clone()
-    }
-
-    /// Sets the emoji font family.
-    pub fn set_ui_emoji_font_family(&mut self, value: UiEmojiFontFamily) {
-        self.ui_emoji_font_family = value;
-    }
-
-    /// The launcher-wide font for CJK characters. A text group can override it.
-    pub fn ui_cjk_font_family(&self) -> UiCjkFontFamily {
-        self.ui_cjk_font_family.clone()
-    }
-
-    pub fn set_ui_cjk_font_family(&mut self, value: UiCjkFontFamily) {
-        self.ui_cjk_font_family = value;
-    }
-
-    pub fn text_rendering_path(&self) -> TextRenderingPath {
-        self.text_rendering_path
-    }
-
-    pub fn set_text_rendering_path(&mut self, value: TextRenderingPath) {
-        self.text_rendering_path = value;
     }
 
     /// Returns configured skin preview anti-aliasing mode.
@@ -1024,16 +978,6 @@ impl Config {
         self.theme_id = theme_id.into();
     }
 
-    /// Returns whether OpenType feature toggling is enabled.
-    pub fn open_type_features_enabled(&self) -> bool {
-        self.open_type_features_enabled
-    }
-
-    /// Returns comma-separated OpenType feature tags configured by user.
-    pub fn open_type_features_to_enable(&self) -> &str {
-        &self.open_type_features_to_enable
-    }
-
     pub fn notification_expiry_bars_empty_left(&self) -> bool {
         self.notification_expiry_bars_empty_left
     }
@@ -1066,18 +1010,13 @@ impl Config {
         self.ui_font_size
     }
 
-    /// Returns configured UI font weight (CSS-like 100..900).
-    /// Per-role font size, weight and family overrides.
+    /// Per-role font size overrides.
     pub fn typography(&self) -> &TypographySettings {
         &self.typography
     }
 
     pub fn typography_mut(&mut self) -> &mut TypographySettings {
         &mut self.typography
-    }
-
-    pub fn ui_font_weight(&self) -> i32 {
-        self.ui_font_weight
     }
 
     /// Returns whether snapshots/betas are included in version pickers.
@@ -1295,12 +1234,6 @@ impl Config {
                 self.ui_opacity_percent = level.ui_opacity_percent();
             }
         }
-        self.ui_font_family.normalize();
-        self.ui_emoji_font_family.normalize();
-        self.ui_cjk_font_family.normalize();
-        if !TextRenderingPath::ALL.contains(&self.text_rendering_path) {
-            self.text_rendering_path = TextRenderingPath::Auto;
-        }
         self.ui_opacity_percent = self
             .ui_opacity_percent
             .clamp(UI_OPACITY_PERCENT_MIN, UI_OPACITY_PERCENT_MAX);
@@ -1346,9 +1279,6 @@ impl Config {
         self.hdr_ui_paper_white_nits = self.hdr_ui_paper_white_nits.clamp(HDR_UI_PAPER_WHITE_NITS_MIN, HDR_UI_PAPER_WHITE_NITS_MAX);
         self.hdr_max_cll_nits = self.hdr_max_cll_nits.clamp(HDR_LIGHT_LEVEL_NITS_MIN, HDR_LIGHT_LEVEL_NITS_MAX);
         self.hdr_max_fall_nits = self.hdr_max_fall_nits.clamp(HDR_LIGHT_LEVEL_NITS_MIN, HDR_LIGHT_LEVEL_NITS_MAX);
-        self.ui_font_weight = self
-            .ui_font_weight
-            .clamp(UI_FONT_WEIGHT_MIN, UI_FONT_WEIGHT_MAX);
         self.frame_limit_fps = self
             .frame_limit_fps
             .clamp(FRAME_LIMIT_FPS_MIN, FRAME_LIMIT_FPS_MAX);
@@ -1418,10 +1348,6 @@ impl Config {
             b.lazy_account_refresh,
         );
         visit(
-            ToggleSettingId::OpenTypeFeaturesEnabled.spec(),
-            b.open_type_features_enabled,
-        );
-        visit(
             ToggleSettingId::NotificationExpiryBarsEmptyLeft.spec(),
             b.notification_expiry_bars_empty_left,
         );
@@ -1488,15 +1414,6 @@ impl Config {
         visit(ToggleSettingId::DebugMemory.spec(), b.debug_memory);
     }
 
-    /// Visits each dropdown setting with mutable access to its backing value.
-    pub fn for_each_dropdown_mut(
-        &mut self,
-        mut visit: impl FnMut(DropdownSettingSpec, &mut UiFontFamily),
-    ) {
-        let b = self.settings_bindings_mut();
-        visit(DropdownSettingId::UiFontFamily.spec(), b.ui_font_family);
-    }
-
     /// Visits each float setting with mutable access to its backing value.
     pub fn for_each_float_mut(&mut self, mut visit: impl FnMut(FloatSettingSpec, &mut f32)) {
         let b = self.settings_bindings_mut();
@@ -1518,7 +1435,6 @@ impl Config {
     /// Visits each integer setting with mutable access to its backing value.
     pub fn for_each_int_mut(&mut self, mut visit: impl FnMut(IntSettingSpec, &mut i32)) {
         let b = self.settings_bindings_mut();
-        visit(IntSettingId::UiFontWeight.spec(), b.ui_font_weight);
         visit(IntSettingId::FrameLimitFps.spec(), b.frame_limit_fps);
         visit(
             IntSettingId::SkinPreviewMsaaSamples.spec(),
@@ -1527,15 +1443,6 @@ impl Config {
         visit(
             IntSettingId::SkinPreviewMotionBlurSampleCount.spec(),
             b.skin_preview_motion_blur_sample_count,
-        );
-    }
-
-    /// Visits each text setting with mutable access to its backing value.
-    pub fn for_each_text_mut(&mut self, mut visit: impl FnMut(TextSettingSpec, &mut String)) {
-        let b = self.settings_bindings_mut();
-        visit(
-            TextSettingId::OpenTypeFeaturesToEnable.spec(),
-            b.open_type_features_to_enable,
         );
     }
 }
@@ -1588,15 +1495,9 @@ impl Default for Config {
             linux_use_zink_driver: false,
             sandbox: sandbox::SandboxSettings::default(),
             theme_id: "matrix_oled".to_owned(),
-            open_type_features_enabled: true,
-            open_type_features_to_enable: String::new(),
             notification_expiry_bars_empty_left: false,
             notification_fade_out_seconds: default_notification_fade_out_seconds(),
             notification_easing: default_notification_easing(),
-            ui_font_family: UiFontFamily::included_default(),
-            ui_emoji_font_family: UiEmojiFontFamily::included_default(),
-            ui_cjk_font_family: UiCjkFontFamily::included_default(),
-            text_rendering_path: TextRenderingPath::Auto,
             skin_preview_aa_mode: SkinPreviewAaMode::Fxaa,
             skin_preview_texel_aa_mode: SkinPreviewTexelAaMode::Off,
             svg_aa_mode: SvgAaMode::Balanced,
@@ -1635,7 +1536,6 @@ impl Default for Config {
             debug_memory: false,
             frame_limit_fps: 120,
             ui_font_size: 18.0,
-            ui_font_weight: 400,
             typography: TypographySettings::default(),
             include_snapshots_and_betas: false,
             include_alpha_versions: false,
@@ -1658,8 +1558,6 @@ impl Default for Config {
     }
 }
 
-/// The OpenType feature tags used when the feature list setting is empty.
-pub const DEFAULT_OPEN_TYPE_FEATURE_TAGS: &str = "kern, liga, calt, onum, pnum";
 
 /// Parses human input like `10mbps` into bits-per-second.
 ///
@@ -2031,16 +1929,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ui_font_family_deserializes_legacy_enum_value() {
-        let family: UiFontFamily = serde_json::from_str("\"jetbrains_mono\"").unwrap();
-        assert_eq!(family.label(), "JetBrains Mono");
-    }
-
-    #[test]
-    fn ui_font_family_serializes_as_plain_family_name() {
-        let family = UiFontFamily::new("Cascadia Code");
-        let serialized = serde_json::to_string(&family).unwrap();
-        assert_eq!(serialized, "\"Cascadia Code\"");
+    fn a_config_written_when_fonts_were_settings_still_loads() {
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        let map = value.as_object_mut().unwrap();
+        for (key, old) in [
+            ("ui_font_family", serde_json::json!("Maple Mono NF")),
+            ("ui_emoji_font_family", serde_json::json!("Noto Color Emoji (Included)")),
+            ("ui_cjk_font_family", serde_json::json!("Maple Mono NF CN (Included)")),
+            ("text_rendering_path", serde_json::json!("auto")),
+            ("ui_font_weight", serde_json::json!(400)),
+            ("open_type_features_enabled", serde_json::json!(true)),
+            ("open_type_features_to_enable", serde_json::json!("")),
+        ] {
+            map.insert(key.to_owned(), old);
+        }
+        let loaded: Config = serde_json::from_value(value).expect("the removed font keys are ignored");
+        assert_eq!(loaded, Config::default());
     }
 
     #[test]
