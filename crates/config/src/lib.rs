@@ -433,6 +433,9 @@ pub struct Config {
     /// Debug: a live per-pass CPU/GPU timing graph over the launcher.
     #[serde(default)]
     debug_framegraph: bool,
+    /// Debug: live RAM and VRAM figures over the launcher.
+    #[serde(default)]
+    debug_memory: bool,
     frame_limit_fps: i32,
     ui_font_size: f32,
     ui_font_weight: i32,
@@ -595,6 +598,10 @@ impl Config {
 
     pub fn debug_framegraph(&self) -> bool {
         self.debug_framegraph
+    }
+
+    pub fn debug_memory(&self) -> bool {
+        self.debug_memory
     }
 
     pub fn steam_deck_handoff(&self) -> bool {
@@ -1478,6 +1485,7 @@ impl Config {
         visit(ToggleSettingId::SteamDeckHandoff.spec(), b.steam_deck_handoff);
         visit(ToggleSettingId::DebugFpsCounter.spec(), b.debug_fps_counter);
         visit(ToggleSettingId::DebugFramegraph.spec(), b.debug_framegraph);
+        visit(ToggleSettingId::DebugMemory.spec(), b.debug_memory);
     }
 
     /// Visits each dropdown setting with mutable access to its backing value.
@@ -1624,6 +1632,7 @@ impl Default for Config {
             displayed_time: DisplayedTime::default(),
             debug_fps_counter: false,
             debug_framegraph: false,
+            debug_memory: false,
             frame_limit_fps: 120,
             ui_font_size: 18.0,
             ui_font_weight: 400,

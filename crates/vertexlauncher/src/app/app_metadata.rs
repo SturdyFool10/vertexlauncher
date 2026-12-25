@@ -7,6 +7,7 @@ use super::platform;
 #[derive(Debug, Clone)]
 struct GraphicsInfo {
     gpu: String,
+    gpu_type: String,
     graphics_api: String,
     driver_name: String,
     driver_version: String,
@@ -32,6 +33,7 @@ fn apply_graphics_overrides(info: &mut SettingsInfo) {
         if !graphics.gpu.is_empty() {
             info.gpu = graphics.gpu.clone();
         }
+        info.gpu_type = clean_value(&graphics.gpu_type);
         info.graphics_api = clean_value(&graphics.graphics_api);
 
         let driver_name = clean_value(&graphics.driver_name);
@@ -47,12 +49,14 @@ fn apply_graphics_overrides(info: &mut SettingsInfo) {
 
 pub fn record_graphics_adapter(
     gpu: &str,
+    gpu_type: &str,
     graphics_api: &str,
     driver_name: &str,
     driver_version: &str,
 ) {
     *GRAPHICS_INFO.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(GraphicsInfo {
         gpu: clean_value(gpu),
+        gpu_type: clean_value(gpu_type),
         graphics_api: clean_value(graphics_api),
         driver_name: clean_value(driver_name),
         driver_version: clean_value(driver_version),
@@ -66,6 +70,7 @@ fn build_base_settings_info() -> SettingsInfo {
     SettingsInfo {
         cpu: platform::detect_cpu_name(),
         gpu: tr!("Unknown").into_owned(),
+        gpu_type: tr!("Unknown").into_owned(),
         memory: platform::detect_total_memory(),
         graphics_api: tr!("Unknown").into_owned(),
         graphics_driver: tr!("Unknown").into_owned(),

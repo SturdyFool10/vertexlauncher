@@ -97,11 +97,16 @@ pub fn search_minecraft_content(
     let query_owned = trimmed.to_owned();
     let (modrinth_result, curseforge_result) = thread::scope(|scope| {
         let modrinth_query = query_owned.clone();
-        let modrinth_task = scope.spawn(move || search_modrinth(modrinth_query.as_str(), limit));
+        let modrinth_task = scope.spawn(move || {
+            launcher_runtime::register_current_thread("modrinth-search");
+            search_modrinth(modrinth_query.as_str(), limit)
+        });
 
         let curseforge_query = query_owned.clone();
-        let curseforge_task =
-            scope.spawn(move || search_curseforge(curseforge_query.as_str(), limit));
+        let curseforge_task = scope.spawn(move || {
+            launcher_runtime::register_current_thread("curseforge-search");
+            search_curseforge(curseforge_query.as_str(), limit)
+        });
 
         let modrinth_result = join_provider_result("Modrinth", modrinth_task.join())?;
         let curseforge_result = join_provider_result("CurseForge", curseforge_task.join())?;

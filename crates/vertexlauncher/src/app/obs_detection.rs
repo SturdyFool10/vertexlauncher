@@ -130,6 +130,7 @@ fn command_stdout_with_timeout(
     let mut stdout = child.stdout.take()?;
     let (listing_tx, listing_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        launcher_runtime::register_current_thread("obs-listing");
         let mut bytes = Vec::new();
         let _ = stdout.read_to_end(&mut bytes);
         let _ = listing_tx.send(String::from_utf8_lossy(&bytes).into_owned());
@@ -209,6 +210,7 @@ impl ObsWatcher {
         let spawned = std::thread::Builder::new()
             .name("obs-detection".to_owned())
             .spawn(move || {
+                launcher_runtime::register_current_thread("obs-detection");
                 loop {
                     let found = thread_enabled.load(Ordering::Relaxed) && obs_is_running();
                     thread_running.store(found, Ordering::Relaxed);

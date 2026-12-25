@@ -56,6 +56,7 @@ pub(super) fn download_downloadable_entries(
         std::thread::scope(|scope| {
             for _ in 0..workers.min(curseforge_indices.len()) {
                 scope.spawn(|| {
+                    launcher_runtime::register_current_thread("provider-resolve");
                     loop {
                         let slot = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(&index) = curseforge_indices.get(slot) else { return };
@@ -109,6 +110,7 @@ pub(super) fn download_downloadable_entries(
             std::thread::scope(|scope| {
                 for _ in 0..workers.min(to_download.len()) {
                     scope.spawn(|| {
+                        launcher_runtime::register_current_thread("provider-download");
                         loop {
                             let slot = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let Some((index, file)) = to_download.get(slot) else { return };

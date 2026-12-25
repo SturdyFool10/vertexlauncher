@@ -61,7 +61,10 @@ pub fn start() {
                 engine_errors: Vec::new(),
             });
         }
-        let spawned = std::thread::Builder::new().name("vertex-watchdog".to_owned()).spawn(watch);
+        let spawned = std::thread::Builder::new().name("vertex-watchdog".to_owned()).spawn(|| {
+            sturdy::diagnostics::track_current_thread("vertex-watchdog");
+            watch();
+        });
         if let Err(err) = spawned {
             tracing::warn!(target: "vertexlauncher/watchdog", "Could not start the UI watchdog: {err}");
         }

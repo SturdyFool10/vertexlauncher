@@ -54,7 +54,8 @@ struct DownloadFailure {
 const MAX_DOWNLOAD_ATTEMPTS: u8 = 5;
 const FIRST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 
-type Downloaded = (String, u32, Result<Vec<u8>, String>);
+/// A finished download: the key, the size it will be drawn at, and the file it was saved to.
+type Downloaded = (String, u32, Result<PathBuf, String>);
 
 pub struct ImageCache {
     assets: HashMap<String, Asset>,
@@ -68,6 +69,15 @@ pub struct ImageCache {
     tx: mpsc::Sender<Downloaded>,
     rx: mpsc::Receiver<Downloaded>,
     limit_set: bool,
+    /// Downloads running at once (the "download concurrency" setting). Each holds a pool thread and its whole file in memory, so a page of
+    /// project icons is fetched in batches rather than all at the same time.
+    max_concurrent_downloads: usize,
+    /// Memory trimming after loads: how many pictures there were at the last look, when one was last added, when memory was last
+    /// returned, and whether anything has loaded since.
+    trimmed_at_count: usize,
+    last_load: std::time::Instant,
+    last_trim: std::time::Instant,
+    untrimmed: bool,
 }
 
 impl Default for ImageCache {
@@ -82,6 +92,11 @@ impl Default for ImageCache {
             tx,
             rx,
             limit_set: false,
+            max_concurrent_downloads: 1,
+            trimmed_at_count: 0,
+            last_load: std::time::Instant::now(),
+            last_trim: std::time::Instant::now(),
+            untrimmed: false,
         }
     }
 }
@@ -149,13 +164,16 @@ impl ImageCache {
                             }
                         }
                     }
+                    ImageSource::Url(_) if self.downloading.len() >= self.max_concurrent_downloads => {
+                        // Asked for again next frame, when a slot may be free.
+                    }
                     ImageSource::Url(url) => {
                         self.downloading.insert(key.to_owned(), ());
                         let tx = self.tx.clone();
                         let key = key.to_owned();
                         // Waiting on the network would tie up one of the engine's workers, so it stays on the blocking pool.
                         launcher_runtime::spawn_blocking_detached(move || {
-                            let result = download(&url);
+                            let result = download_to_cache(&url);
                             let _ = tx.send((key, max_dimension, result));
                         });
                     }
@@ -214,8 +232,9 @@ impl ImageCache {
         }
     }
 
-    /// Hands finished downloads to the engine. Call once per frame.
-    pub fn pump(&mut self, engine: &mut Engine<'_>) {
+    /// Hands finished downloads to the engine and sets how many may run at once. Call once per frame.
+    pub fn pump(&mut self, engine: &mut Engine<'_>, max_concurrent_downloads: u32) {
+        self.max_concurrent_downloads = max_concurrent_downloads.max(1) as usize;
         if !self.limit_set {
             self.limit_set = true;
             engine
@@ -225,11 +244,11 @@ impl ImageCache {
         while let Ok((key, max_dimension, result)) = self.rx.try_recv() {
             self.downloading.remove(&key);
             match result {
-                Ok(bytes) => {
+                Ok(path) => {
                     self.failed_downloads.remove(&key);
-                    match engine.assets().create_texture_managed_from_bytes(
-                        &key,
-                        &bytes,
+                    // Loaded from its file: the engine keeps a path, not a copy of the download for as long as the picture lives.
+                    match engine.assets().load_texture_managed(
+                        path.to_string_lossy(),
                         options(max_dimension),
                         &key,
                     ) {
@@ -267,11 +286,60 @@ impl ImageCache {
                 }
             }
         }
+        self.trim_after_loading();
     }
 }
 
+impl ImageCache {
+    /// Gives the allocator's freed memory back to the OS after pictures load. Decoding a picture takes several full-size buffers that
+    /// are freed again at once, and glibc keeps them in its arenas: a gallery of 120 thumbnails left 300 MiB resident that one
+    /// `malloc_trim` returned. Runs when loading goes quiet, or every few seconds while it keeps going, and never on the UI thread.
+    fn trim_after_loading(&mut self) {
+        let now = std::time::Instant::now();
+        if self.assets.len() != self.trimmed_at_count {
+            self.trimmed_at_count = self.assets.len();
+            self.last_load = now;
+            self.untrimmed = true;
+        }
+        let quiet = now.duration_since(self.last_load) >= TRIM_QUIET_AFTER;
+        let overdue = now.duration_since(self.last_trim) >= TRIM_AT_LEAST_EVERY;
+        if self.untrimmed && (quiet || overdue) {
+            self.untrimmed = false;
+            self.last_trim = now;
+            launcher_runtime::spawn_blocking_detached(launcher_runtime::release_memory_to_os);
+        }
+    }
+}
+
+/// How long no new picture has to have been asked for before the memory it used is returned.
+const TRIM_QUIET_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+/// The longest a steady stream of loads goes without a trim.
+const TRIM_AT_LEAST_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Largest remote image accepted; project icons and banners are far below this.
 const MAX_DOWNLOAD_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Downloads `url` into the image cache folder (named after the address, so a picture seen before is not fetched again) and returns
+/// the file.
+fn download_to_cache(url: &str) -> Result<PathBuf, String> {
+    let folder = app_paths::cache_root().join("images");
+    std::fs::create_dir_all(&folder).map_err(|err| format!("failed to make {}: {err}", folder.display()))?;
+    let path = folder.join(format!("{:016x}", stable_hash(url)));
+    if path.is_file() {
+        return Ok(path);
+    }
+    let bytes = download(url)?;
+    // Written whole under another name first: the engine reloads a file the moment it changes, so it must never see half of one.
+    let partial = path.with_extension("part");
+    std::fs::write(&partial, &bytes).map_err(|err| format!("failed to save {url}: {err}"))?;
+    std::fs::rename(&partial, &path).map_err(|err| format!("failed to save {url}: {err}"))?;
+    Ok(path)
+}
+
+/// FNV-1a: the same address names the same file in every run (the standard hasher does not promise that).
+fn stable_hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
+}
 
 fn download(url: &str) -> Result<Vec<u8>, String> {
     use std::io::Read;

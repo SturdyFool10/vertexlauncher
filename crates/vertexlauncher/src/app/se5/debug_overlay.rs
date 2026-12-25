@@ -1,4 +1,4 @@
-//! Debug overlays, switched on in Settings: an FPS counter and a live per-pass frame graph. Both float over the page
+//! Debug overlays, switched on in Settings: an FPS counter, a live per-pass frame graph, and (in `memory_overlay`) a memory readout. Both float over the page
 //! without taking the pointer. The pass times come from the engine's last completed frame (CPU always, GPU where the
 //! device supports timestamp queries), so they trail what is on screen by a frame or two.
 
@@ -14,6 +14,7 @@ use vertex_shell::sturdy::ui::{
 };
 
 use super::kit::{self, Kit, TextRole};
+use super::memory_overlay::MemoryOverlay;
 
 /// Frames of history the graph and the FPS average cover.
 const HISTORY: usize = 180;
@@ -45,6 +46,7 @@ pub struct DebugOverlay {
     /// The previous frame's time: the engine's timings trail what is on screen by a frame, so they are read for the
     /// slower of the last two frames.
     previous_ms: f32,
+    memory: MemoryOverlay,
 }
 
 struct WorstFrame {
@@ -62,6 +64,9 @@ impl DebugOverlay {
                 self.frame_ms.pop_front();
             }
             self.frame_ms.push_back(delta_seconds * 1000.0);
+        }
+        if config.debug_memory() {
+            self.memory.show(ui, kit, delta_seconds);
         }
         let fps = config.debug_fps_counter();
         let graph = config.debug_framegraph();

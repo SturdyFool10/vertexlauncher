@@ -2544,29 +2544,16 @@ impl Kit {
         let eased = frame.progress;
         let hovered = ui.hovered(&header_id);
         let _card = self.card(ui, id, 0);
-        {
-            let _header = ui.element(
-                &ElementDesc::new()
-                    .id(header_id.clone())
-                    .width(Sizing::Grow)
-                    .height(Sizing::Fit)
-                    .direction(Direction::LeftToRight)
-                    .child_gap(SPACE_MD)
-                    .padding(if highlight { Padding::symmetric(SPACE_SM, SPACE_XS) } else { Padding::default() })
-                    .align(ChildAlignment::new(AlignX::Left, AlignY::Center))
-                    .background(if highlight { self.palette.primary.with_w(0.18) } else { Vec4::ZERO })
-                    .corner_radius(CornerRadius::all(if highlight { 8.0 } else { 0.0 })),
-            );
-            self.section_header(ui, heading, description);
+        self.card_header(ui, &header_id, heading, description, highlight, |kit, ui| {
             // Pointing right when closed, a quarter-turn clockwise to point down when open (as in `collapsible`).
             icons::draw_turned(
                 ui,
                 Icon::ChevronDown,
                 270.0 + 90.0 * eased,
                 CHEVRON,
-                if hovered { self.palette.text } else { self.palette.text_muted }
+                if hovered { kit.palette.text } else { kit.palette.text_muted },
             );
-        }
+        });
         // The space under the header grows and shrinks with the body.
         drop(
             ui.element(
@@ -2576,6 +2563,63 @@ impl Kit {
             ),
         );
         self.collapse_body(ui, id, frame, SPACE_MD, body);
+    }
+
+    /// A card that is always open: the same header as [`Kit::collapsible_card`], without the chevron, then the body.
+    /// `highlight` lights the header (a search matched the card's own name).
+    pub fn static_card(
+        &mut self,
+        ui: &mut Ui<'_>,
+        id: &str,
+        heading: &str,
+        description: &str,
+        highlight: bool,
+        body: impl FnOnce(&mut Ui<'_>, &mut Kit),
+    ) {
+        let _card = self.card(ui, id, 0);
+        self.card_header(ui, &format!("{id}::header"), heading, description, highlight, |_, _| {});
+        drop(
+            ui.element(
+                &ElementDesc::new()
+                    .width(Sizing::Fixed(0.0))
+                    .height(Sizing::Fixed(f32::from(SPACE_MD))),
+            ),
+        );
+        let _content = ui.element(
+            &ElementDesc::new()
+                .id(format!("{id}::content"))
+                .width(Sizing::Grow)
+                .height(Sizing::Fit)
+                .direction(Direction::TopToBottom)
+                .child_gap(SPACE_MD),
+        );
+        body(ui, self);
+    }
+
+    /// The top row of a card: its heading and description, lit when `highlight`, then whatever `trailing` draws.
+    fn card_header(
+        &self,
+        ui: &mut Ui<'_>,
+        header_id: &str,
+        heading: &str,
+        description: &str,
+        highlight: bool,
+        trailing: impl FnOnce(&Self, &mut Ui<'_>),
+    ) {
+        let _header = ui.element(
+            &ElementDesc::new()
+                .id(header_id.to_owned())
+                .width(Sizing::Grow)
+                .height(Sizing::Fit)
+                .direction(Direction::LeftToRight)
+                .child_gap(SPACE_MD)
+                .padding(if highlight { Padding::symmetric(SPACE_SM, SPACE_XS) } else { Padding::default() })
+                .align(ChildAlignment::new(AlignX::Left, AlignY::Center))
+                .background(if highlight { self.palette.primary.with_w(0.18) } else { Vec4::ZERO })
+                .corner_radius(CornerRadius::all(if highlight { 8.0 } else { 0.0 })),
+        );
+        self.section_header(ui, heading, description);
+        trailing(self, ui);
     }
 
     /// Moves the open/close animation of section `id` toward `open` (the engine keeps its state). A section seen for the

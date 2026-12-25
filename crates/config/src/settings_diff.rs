@@ -170,6 +170,7 @@ impl Config {
             displayed_time: _,
             debug_fps_counter: _,
             debug_framegraph: _,
+            debug_memory: _,
             frame_limit_fps,
             ui_font_size,
             ui_font_weight,

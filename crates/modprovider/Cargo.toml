@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
+launcher_runtime.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

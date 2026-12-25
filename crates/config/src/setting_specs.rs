@@ -38,6 +38,7 @@ pub enum ToggleSettingId {
     SteamDeckHandoff,
     DebugFpsCounter,
     DebugFramegraph,
+    DebugMemory,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -211,6 +212,13 @@ impl ToggleSettingId {
                 label: src!("Show Frame Graph"),
                 info_tooltip: Some(
                     src!("Draws a live graph of how long each render pass takes on the CPU and GPU, plus a history of recent frame times, over the launcher. GPU times need a GPU that supports timestamp queries. Default: Off."),
+                ),
+            },
+            ToggleSettingId::DebugMemory => ToggleSettingSpec {
+                id: ToggleSettingId::DebugMemory,
+                label: src!("Show Memory"),
+                info_tooltip: Some(
+                    src!("Draws a live readout of the launcher's RAM (heap, thread stacks, and the rest) and its graphics memory in the top-right corner of the window. Default: Off."),
                 ),
             },
             ToggleSettingId::FollowConsoleOnLaunch => ToggleSettingSpec {

@@ -27,6 +27,22 @@ pub use sync::{Semaphore, SemaphorePermit};
 pub use time::{AsyncBackend, Elapsed, Sleep, install_async_backend, sleep, timeout};
 pub use worker_channel::{Drained, WorkerChannel};
 
+static THREAD_REGISTRAR: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Installs what every runtime thread calls first with its name, so the application can account for the thread's stack (the engine's
+/// RAM readout counts only the threads that register).
+pub fn set_thread_registrar(registrar: fn(&str)) {
+    let _ = THREAD_REGISTRAR.set(registrar);
+}
+
+/// Registers the calling thread with the installed registrar; threads the runtime starts do this themselves, so call it first thing in
+/// one you spawn for the runtime's sake.
+pub fn register_current_thread(name: &str) {
+    if let Some(registrar) = THREAD_REGISTRAR.get() {
+        registrar(name);
+    }
+}
+
 static DETACHED_TASK_REPORTER: OnceLock<fn(&str, &TaskError)> = OnceLock::new();
 
 /// Kept for callers that report a failed start. Starting is now infallible, so nothing returns one.

@@ -433,6 +433,7 @@ pub(super) fn download_curseforge_plans_concurrently(
         let tx = tx.clone();
         let staging_dir = staging_dir.clone();
         handles.push(thread::spawn(move || {
+            launcher_runtime::register_current_thread("curseforge-import");
             loop {
                 let next = {
                     let mut guard = match queue.lock() {

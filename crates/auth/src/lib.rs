@@ -65,6 +65,7 @@ pub fn start_device_code_login(client_id: impl Into<String>) -> DeviceCodeLoginF
     // Run the blocking device-code polling flow on a dedicated thread
     // so UI threads stay responsive.
     std::thread::spawn(move || {
+        launcher_runtime::register_current_thread("auth-login");
         if let Err(err) = device_code::run_device_code_login(client_id, &sender_for_task) {
             if let Err(send_err) = sender_for_task.send(LoginEvent::Failed(err.to_string())) {
                 tracing::warn!(

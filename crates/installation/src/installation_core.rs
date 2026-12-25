@@ -162,16 +162,22 @@ pub fn fetch_loader_versions_for_game(
     }
 }
 
+/// Runs one catalog fetch on a scoped thread that has registered its stack with the engine's memory accounting.
+fn registered_catalog_thread<T>(fetch: impl FnOnce() -> T) -> T {
+    launcher_runtime::register_current_thread("catalog-fetch");
+    fetch()
+}
+
 fn fetch_version_catalog_uncached(
     filter: VersionCatalogFilter,
 ) -> Result<VersionCatalog, InstallationError> {
     let (manifest, fabric, forge, neoforge, quilt) = thread::scope(|scope| {
         let manifest_task =
-            scope.spawn(|| get_json::<MojangVersionManifest>(MOJANG_VERSION_MANIFEST_URL));
-        let fabric_task = scope.spawn(fetch_fabric_loader_catalog_with_fallback);
-        let forge_task = scope.spawn(fetch_forge_loader_catalog_with_fallback);
-        let neoforge_task = scope.spawn(fetch_neoforge_loader_catalog_with_fallback);
-        let quilt_task = scope.spawn(fetch_quilt_loader_catalog_with_fallback);
+            scope.spawn(|| registered_catalog_thread(|| get_json::<MojangVersionManifest>(MOJANG_VERSION_MANIFEST_URL)));
+        let fabric_task = scope.spawn(|| registered_catalog_thread(fetch_fabric_loader_catalog_with_fallback));
+        let forge_task = scope.spawn(|| registered_catalog_thread(fetch_forge_loader_catalog_with_fallback));
+        let neoforge_task = scope.spawn(|| registered_catalog_thread(fetch_neoforge_loader_catalog_with_fallback));
+        let quilt_task = scope.spawn(|| registered_catalog_thread(fetch_quilt_loader_catalog_with_fallback));
 
         let manifest = manifest_task.join().map_err(|_| {
             InstallationError::Io(std::io::Error::new(

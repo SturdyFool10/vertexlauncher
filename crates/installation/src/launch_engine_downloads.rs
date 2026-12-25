@@ -188,6 +188,7 @@ pub(crate) fn prefetch_batch_total_bytes(
             let queue = Arc::clone(&queue);
             let discovered = Arc::clone(&discovered);
             workers.push(scope.spawn(move || {
+                launcher_runtime::register_current_thread("download-worker");
                 loop {
                     let next = queue.lock().ok().and_then(|mut q| q.pop_front());
                     let Some((index, url)) = next else {
@@ -308,6 +309,7 @@ pub(crate) fn download_files_concurrent(
             let bandwidth_limiter = bandwidth_limiter.as_ref().map(Arc::clone);
             let telemetry = Arc::clone(&telemetry);
             workers.push(scope.spawn(move || -> Result<u32, InstallationError> {
+                launcher_runtime::register_current_thread("download-worker");
                 let mut completed = 0u32;
                 loop {
                     let next_task = queue.lock().ok().and_then(|mut q| q.pop_front());

@@ -180,6 +180,7 @@ fn executor() -> &'static Executor {
 }
 
 fn worker_loop(executor: &'static Executor) {
+    crate::register_current_thread("vertex-async");
     loop {
         let task = {
             let mut queue = lock(&executor.queue);
@@ -269,6 +270,7 @@ pub(crate) fn spawn_blocking_boxed(job: Job) {
 }
 
 fn blocking_loop() {
+    crate::register_current_thread("vertex-blocking");
     let pool = pool();
     let mut state = lock(&pool.state);
     loop {
@@ -338,6 +340,7 @@ fn timer() -> &'static Timer {
 }
 
 fn timer_loop(timer: &'static Timer) {
+    crate::register_current_thread("vertex-timer");
     let mut entries = lock(&timer.entries);
     loop {
         let now = Instant::now();

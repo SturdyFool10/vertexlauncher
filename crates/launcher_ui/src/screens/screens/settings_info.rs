@@ -8,6 +8,8 @@ pub struct SettingsGraphicsAdapterInfo {
 pub struct SettingsInfo {
     pub cpu: String,
     pub gpu: String,
+    /// "Discrete GPU", "Integrated GPU" and so on, as the engine names it.
+    pub gpu_type: String,
     pub memory: String,
     pub graphics_api: String,
     pub graphics_driver: String,

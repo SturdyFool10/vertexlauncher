@@ -284,11 +284,15 @@ impl Appliers {
         if native.is_some() && matches!(switch.outcome, SwitchOutcome::Failed(_)) {
             switch = engine.switch_device(&device_request(config, explicit));
         }
-        match switch.outcome {
+        let applied = match switch.outcome {
             SwitchOutcome::Switched => Applied::Ok,
             SwitchOutcome::SwitchedWithFallback(reason) => Applied::Degraded(reason),
             SwitchOutcome::Failed(reason) => Applied::Failed(reason),
+        };
+        if !matches!(applied, Applied::Failed(_)) {
+            log_vulkan_version(&engine.available_adapters());
         }
+        applied
     }
 
     /// Blur parameters with the blurred region rounded like the window's own corners, so the backdrop does not show
@@ -444,9 +448,57 @@ impl Appliers {
     }
 }
 
+/// The device the engine is running on and its Vulkan API version, if it is on the Vulkan backend.
+pub fn active_vulkan_device(adapters: &[Adapter]) -> Option<(&Adapter, &str)> {
+    adapters.iter().find_map(|adapter| {
+        let offer = adapter
+            .backends
+            .iter()
+            .find(|offer| offer.active && offer.backend == Backend::Vulkan)?;
+        let version = offer.api_version.trim();
+        (!version.is_empty()).then_some((adapter, version))
+    })
+}
+
+/// Says which Vulkan API version is in use, whenever the engine is running on Vulkan.
+fn log_vulkan_version(adapters: &[Adapter]) {
+    if let Some((adapter, version)) = active_vulkan_device(adapters) {
+        let gpu_type = if adapter.device_type.trim().is_empty() { "unknown type" } else { adapter.device_type.trim() };
+        tracing::info!(target: "vertex_shell", "Vulkan is running on {} ({gpu_type}); Vulkan API version {version}.", adapter.name);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sturdy::device::{BackendOffer, Presentability};
+
+    fn adapter(backends: Vec<BackendOffer>) -> Adapter {
+        Adapter {
+            stable_id: String::new(),
+            physical_device_id: String::new(),
+            name: "GPU".to_owned(),
+            vendor: String::new(),
+            vendor_id: 0,
+            device_id: 0,
+            device_type: String::new(),
+            backends,
+        }
+    }
+
+    fn offer(backend: Backend, api_version: &str, active: bool) -> BackendOffer {
+        BackendOffer { backend, driver_version: String::new(), api_version: api_version.to_owned(), presentable: Presentability::Yes, active }
+    }
+
+    #[test]
+    fn the_vulkan_version_is_only_reported_while_vulkan_is_the_active_backend() {
+        let on_vulkan = [adapter(vec![offer(Backend::D3D12, "12", false), offer(Backend::Vulkan, "1.3.296", true)])];
+        assert_eq!(active_vulkan_device(&on_vulkan).map(|(adapter, version)| (adapter.name.as_str(), version)), Some(("GPU", "1.3.296")));
+        let on_d3d12 = [adapter(vec![offer(Backend::D3D12, "12", true), offer(Backend::Vulkan, "1.3.296", false)])];
+        assert!(active_vulkan_device(&on_d3d12).is_none());
+        let unknown = [adapter(vec![offer(Backend::Vulkan, " ", true)])];
+        assert!(active_vulkan_device(&unknown).is_none());
+    }
 
     #[test]
     fn adapter_hash_is_stable_and_distinguishes_adapters() {

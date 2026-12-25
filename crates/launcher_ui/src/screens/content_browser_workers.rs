@@ -599,6 +599,7 @@ fn run_search_request(
             tasks.push((
                 content_type,
                 scope.spawn(move || {
+                    launcher_runtime::register_current_thread("vertex-search");
                     search_content_type_providers(
                         content_type,
                         query_for_type,

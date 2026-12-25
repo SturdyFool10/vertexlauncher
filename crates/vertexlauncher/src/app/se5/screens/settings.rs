@@ -1,7 +1,7 @@
 //! Settings, in the same sections, labels and help text as the egui screen. Every control edits `Config` directly;
 //! the app saves the change and the engine appliers apply it on the next frame. Nothing needs a restart.
 
-use vertex_i18n::{tr, trn};
+use vertex_i18n::tr;
 use std::path::Path;
 
 use config::{
@@ -271,6 +271,7 @@ fn refresh_adapters(ui: &mut Ui<'_>, state: &mut AppState) {
     }) {
         super::super::super::app_metadata::record_graphics_adapter(
             &adapter.name,
+            &adapter.device_type,
             &active_api_label(offer),
             &adapter.vendor,
             &offer.driver_version,
@@ -391,7 +392,7 @@ fn debug(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
         ui,
         kit,
         &mut state.config,
-        &[ToggleSettingId::DebugFpsCounter, ToggleSettingId::DebugFramegraph],
+        &[ToggleSettingId::DebugFpsCounter, ToggleSettingId::DebugFramegraph, ToggleSettingId::DebugMemory],
     );
     let mut shortcut = state.config.layout_inspector_shortcut();
     if kit.toggle_setting(
@@ -645,16 +646,18 @@ fn apply_log_levels(config: &config::Config) {
     );
 }
 
-/// A settings card. Its header folds the body away; while a search is typed, only the cards it matches are listed, open,
-/// and a card matched through a setting inside it lists just the settings that match. What matched is lit.
-fn section(
-    ui: &mut Ui<'_>,
-    kit: &mut Kit,
-    id: &str,
-    heading: &str,
-    description: &str,
-    body: impl FnOnce(&mut Ui<'_>, &mut Kit),
-) {
+/// How the search typed above the settings treats one section.
+struct SearchMatch {
+    searching: bool,
+    /// The search matched the section's own name.
+    heading_found: bool,
+    /// When the search matched settings inside the section: only those are listed.
+    filter: Option<String>,
+}
+
+/// How the search shows a section, or `None` when it leaves the section out. A section that is shown is counted, so the
+/// page can say when nothing matched.
+fn search_match(id: &str, heading: &str) -> Option<SearchMatch> {
     let query = SEARCH.with(|search| search.borrow().clone());
     let searching = !query.is_empty();
     // A search that names the section lists all of it; one that names settings inside it lists only those.
@@ -669,14 +672,49 @@ fn section(
                 .into_iter()
                 .any(|keyword| kit::fuzzy_matches(&query, &[keyword]));
             if !found {
-                return;
+                return None;
             }
             filter = Some(query);
         }
     }
     SHOWN.with(|shown| shown.set(shown.get() + 1));
-    kit.collapsible_card(ui, &format!("settings::section::{id}"), heading, description, searching, heading_found, |ui, kit| {
-        kit.set_setting_filter(filter);
+    Some(SearchMatch { searching, heading_found, filter })
+}
+
+/// A settings card. Its header folds the body away; while a search is typed, only the cards it matches are listed, open,
+/// and a card matched through a setting inside it lists just the settings that match. What matched is lit.
+fn section(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    id: &str,
+    heading: &str,
+    description: &str,
+    body: impl FnOnce(&mut Ui<'_>, &mut Kit),
+) {
+    let Some(found) = search_match(id, heading) else {
+        return;
+    };
+    kit.collapsible_card(ui, &format!("settings::section::{id}"), heading, description, found.searching, found.heading_found, |ui, kit| {
+        kit.set_setting_filter(found.filter);
+        body(ui, kit);
+        kit.set_setting_filter(None);
+    });
+}
+
+/// A settings card that cannot be folded away, listed and searched like [`section`].
+fn static_section(
+    ui: &mut Ui<'_>,
+    kit: &mut Kit,
+    id: &str,
+    heading: &str,
+    description: &str,
+    body: impl FnOnce(&mut Ui<'_>, &mut Kit),
+) {
+    let Some(found) = search_match(id, heading) else {
+        return;
+    };
+    kit.static_card(ui, &format!("settings::section::{id}"), heading, description, found.heading_found, |ui, kit| {
+        kit.set_setting_filter(found.filter);
         body(ui, kit);
         kit.set_setting_filter(None);
     });
@@ -863,15 +901,25 @@ fn section_keywords(id: &str) -> Vec<String> {
         "debug" => vec![
             toggle(ToggleSettingId::DebugFpsCounter),
             toggle(ToggleSettingId::DebugFramegraph),
+            toggle(ToggleSettingId::DebugMemory),
             tr!("Layout Inspector Shortcut").into_owned(),
         ],
-        "info" => vec![
+        "info-cpu" => vec![
             tr!("CPU").into_owned(),
-            tr!("GPU").into_owned(),
             tr!("Memory").into_owned(),
-            tr!("Graphics Driver + Version").into_owned(),
-            tr!("App Version + Commit Hash").into_owned(),
+            tr!("Heap").into_owned(),
+            tr!("Stacks").into_owned(),
         ],
+        "info-gpu" => vec![
+            tr!("GPU").into_owned(),
+            tr!("GPU Type").into_owned(),
+            tr!("Graphics API").into_owned(),
+            tr!("Graphics Driver + Version").into_owned(),
+            tr!("VRAM").into_owned(),
+            tr!("VRAM Usage").into_owned(),
+            tr!("Resizable BAR").into_owned(),
+        ],
+        "info-app" => vec![tr!("App Version + Commit Hash").into_owned()],
         _ => Vec::new(),
     }
 }
@@ -1796,6 +1844,8 @@ fn active_api_label(offer: &vertex_shell::sturdy::device::BackendOffer) -> Strin
     match offer.backend {
         vertex_shell::sturdy::device::Backend::WebGpu if !offer.api_version.trim().is_empty() => offer.api_version.trim().to_owned(),
         vertex_shell::sturdy::device::Backend::WebGpu => "WebGPU".to_owned(),
+        // The API version the device runs Vulkan at, e.g. "Vulkan 1.3.296".
+        vertex_shell::sturdy::device::Backend::Vulkan if !offer.api_version.trim().is_empty() => format!("Vulkan {}", offer.api_version.trim()),
         other => format!("{other:?}"),
     }
 }
@@ -2330,46 +2380,138 @@ fn platform_section(ui: &mut Ui<'_>, kit: &mut Kit, state: &mut AppState) {
     }
 }
 
+/// The Info page: three cards that stay open, for the processor and memory, the graphics hardware, and the launcher.
 fn info_section(ui: &mut Ui<'_>, kit: &mut Kit) {
-    section(
+    let info = super::super::super::app_metadata::try_settings_info();
+    let (vram, vram_usage) = vram_rows(ui);
+    let resizable_bar = resizable_bar_row(ui);
+    let (heap, stacks) = ram_rows();
+    static_section(
         ui,
         kit,
-        "info",
-        &tr!("Info"),
-        &tr!("Runtime and hardware information for this installation."),
+        "info-cpu",
+        &tr!("CPU"),
+        &tr!("The processor and the system memory."),
         |ui, kit| {
-            let Some(info) = super::super::super::app_metadata::try_settings_info() else {
-                kit.text(ui, TextRole::Muted, &tr!("Collecting system information…"));
-                return;
+            let Some(info) = &info else {
+                return collecting_info(ui, kit);
             };
-            for (label, value) in [
-                (tr!("CPU"), info.cpu.as_str()),
-                (tr!("GPU"), info.gpu.as_str()),
-                (tr!("Memory"), info.memory.as_str()),
-                (tr!("Graphics API"), info.graphics_api.as_str()),
-                (tr!("Graphics Driver + Version"), info.graphics_driver.as_str()),
-                (tr!("App Version + Commit Hash"), info.app_version.as_str()),
-            ] {
-                let _row = kit.row(ui, kit::SPACE_LG);
-                {
-                    let _label = ui.element(
-                        &vertex_shell::sturdy::ui::ElementDesc::new()
-                            .width(Sizing::Fixed(220.0))
-                            .height(Sizing::Fit),
-                    );
-                    kit.text(ui, TextRole::Strong, &label);
-                }
-                kit::label(
-                    ui,
-                    value,
-                    &TextStyle {
-                        wrap: TextWrap::Words,
-                        ..kit.style(TextRole::Code)
-                    },
-                );
-            }
+            info_row(ui, kit, &tr!("CPU"), &info.cpu);
+            info_row(ui, kit, &tr!("Memory"), &info.memory);
+            info_row(ui, kit, &tr!("Heap"), &heap);
+            info_row(ui, kit, &tr!("Stacks"), &stacks);
         },
     );
+    static_section(
+        ui,
+        kit,
+        "info-gpu",
+        &tr!("GPU"),
+        &tr!("The graphics card and the graphics API the launcher is drawing with."),
+        |ui, kit| {
+            let Some(info) = &info else {
+                return collecting_info(ui, kit);
+            };
+            info_row(ui, kit, &tr!("GPU"), &info.gpu);
+            info_row(ui, kit, &tr!("GPU Type"), &info.gpu_type);
+            info_row(ui, kit, &tr!("Graphics API"), &info.graphics_api);
+            info_row(ui, kit, &tr!("Graphics Driver + Version"), &info.graphics_driver);
+            info_row(ui, kit, &tr!("VRAM"), &vram);
+            info_row(ui, kit, &tr!("VRAM Usage"), &vram_usage);
+            info_row(ui, kit, &tr!("Resizable BAR"), &resizable_bar);
+        },
+    );
+    static_section(
+        ui,
+        kit,
+        "info-app",
+        &tr!("App Info"),
+        &tr!("This build of the launcher."),
+        |ui, kit| {
+            let Some(info) = &info else {
+                return collecting_info(ui, kit);
+            };
+            info_row(ui, kit, &tr!("App Version + Commit Hash"), &info.app_version);
+        },
+    );
+}
+
+fn collecting_info(ui: &mut Ui<'_>, kit: &mut Kit) {
+    kit.text(ui, TextRole::Muted, &tr!("Collecting system information…"));
+}
+
+/// One label and its value, as the Info cards list them.
+fn info_row(ui: &mut Ui<'_>, kit: &mut Kit, label: &str, value: &str) {
+    let _row = kit.row(ui, kit::SPACE_LG);
+    {
+        let _label = ui.element(
+            &vertex_shell::sturdy::ui::ElementDesc::new()
+                .width(Sizing::Fixed(220.0))
+                .height(Sizing::Fit),
+        );
+        kit.text(ui, TextRole::Strong, label);
+    }
+    kit::label(
+        ui,
+        value,
+        &TextStyle {
+            wrap: TextWrap::Words,
+            ..kit.style(TextRole::Code)
+        },
+    );
+}
+
+/// What the launcher's heaps and thread stacks hold in RAM now, as the Info card words them.
+fn ram_rows() -> (String, String) {
+    let usage = vertex_shell::sturdy::diagnostics::ram_usage();
+    let human = launcher_ui::screens::instance_api::human_bytes;
+    (
+        human(usage.heap_bytes()),
+        tr!(
+            "{bytes} across {count} threads",
+            bytes = human(usage.stack_bytes()),
+            count = usage.stacks.len()
+        )
+        .into_owned(),
+    )
+}
+
+/// Whether the engine got Resizable BAR (or unified memory) and is writing GPU memory directly, as the Info card words it.
+fn resizable_bar_row(ui: &mut Ui<'_>) -> String {
+    use vertex_shell::sturdy::diagnostics::HostVisibleMemoryKind;
+    let memory = ui.engine().diagnostics().host_visible_memory();
+    match memory.kind {
+        HostVisibleMemoryKind::ResizableBar if memory.usable => tr!("Enabled").into_owned(),
+        HostVisibleMemoryKind::ResizableBar => tr!("Available, not used").into_owned(),
+        HostVisibleMemoryKind::Unified => tr!("Not needed (shared memory)").into_owned(),
+        _ => tr!("Disabled").into_owned(),
+    }
+}
+
+/// The device memory's size and how much of it this launcher uses, as the Info card words them. "Unknown" when the
+/// graphics backend does not report memory.
+fn vram_rows(ui: &mut Ui<'_>) -> (String, String) {
+    let unknown = || (tr!("Unknown").into_owned(), tr!("Unknown").into_owned());
+    let Some(budget) = ui.engine().rhi().memory_budget() else {
+        return unknown();
+    };
+    let size = budget.device_local_size();
+    if size == 0 {
+        return unknown();
+    }
+    let usage = budget.device_local_usage();
+    let percent = usage as f64 / size as f64 * 100.0;
+    let human = launcher_ui::screens::instance_api::human_bytes;
+    (
+        human(size),
+        tr!(
+            "{used}/{total} ({percent:.2}%)",
+            used = human(usage),
+            total = human(size),
+            percent = percent
+        )
+        .into_owned(),
+    )
 }
 
 /// The confirmation shown before unsecured account storage is switched on. Returns false once it should close.
@@ -2449,9 +2591,10 @@ mod tests {
         assert!(!fuzzy_matches("zzz", &fields));
     }
 
-    const SECTION_IDS: [&str; 19] = [
+    const SECTION_IDS: [&str; 21] = [
         "language", "appearance", "privacy", "notifications", "text", "discord", "sync", "graphics", "minecraft",
-        "launching", "logging", "java", "defaults", "linux", "windows", "macos", "displayed-time", "debug", "info",
+        "launching", "logging", "java", "defaults", "linux", "windows", "macos", "displayed-time", "debug", "info-cpu",
+        "info-gpu", "info-app",
     ];
 
     fn every_keyword() -> Vec<String> {

@@ -109,6 +109,7 @@ pub fn spawn_world_sync(
     let _ = std::thread::Builder::new()
         .name("world-sync".to_owned())
         .spawn(move || {
+            launcher_runtime::register_current_thread("world-sync");
             let running = running_instances(&store, &run);
             let paths = WorldPaths {
                 installations_root: &run.installations_root,
@@ -169,6 +170,7 @@ pub fn spawn(store: InstanceStore, run: SyncRunConfig) {
     let _ = std::thread::Builder::new()
         .name("instance-sync".to_owned())
         .spawn(move || {
+            launcher_runtime::register_current_thread("instance-sync");
             run_blocking(&store, &run);
         });
 }
@@ -189,6 +191,7 @@ pub fn spawn_manage(mut store: InstanceStore, run: &SyncRunConfig, requests: Vec
     let _ = std::thread::Builder::new()
         .name("entry-manage".to_owned())
         .spawn(move || {
+            launcher_runtime::register_current_thread("entry-manage");
             let running = running_instances(&store, &run);
             let mut messages = Vec::new();
             let mut outcome = Ok(ManageOutcome::default());

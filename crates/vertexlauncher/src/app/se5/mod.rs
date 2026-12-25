@@ -13,6 +13,7 @@ mod avatar;
 mod cape_dice;
 mod chrome;
 mod debug_overlay;
+mod memory_overlay;
 mod create_instance;
 mod flows;
 mod file_dialog;
@@ -99,6 +100,8 @@ pub(super) fn run(config_state: LoadConfigResult) -> ExitCode {
     let bridge = SettingsBridge::new();
     let exit_snapshot = Arc::new(Mutex::new(None));
     vertex_shell::install_game_probe(|| !installation::running_instance_roots().is_empty());
+    // The runtime's own threads (blocking pool, async workers, timer) register their stacks with the engine so the memory readouts count them.
+    launcher_runtime::set_thread_registrar(vertex_shell::sturdy::diagnostics::track_current_thread);
     // CPU-bound work (the skin preview's rasteriser, image decoding) runs on the UI engine's own task scheduler, so it
     // uses exactly the machine's cores next to the engine's jobs instead of a second set of threads.
     launcher_runtime::install_compute_backend(launcher_runtime::ComputeBackend {
@@ -124,6 +127,7 @@ pub(super) fn run(config_state: LoadConfigResult) -> ExitCode {
         let bridge = bridge.clone();
         let exit_snapshot = exit_snapshot.clone();
         let built = std::thread::Builder::new().name("vertex-app-state".to_owned()).spawn(move || {
+            launcher_runtime::register_current_thread("vertex-app-state");
             let app = App::new(config, first_run_format, bridge, exit_snapshot);
             vertex_shell::watchdog::step("app state built (themes, instances, accounts started)");
             let _ = state_tx.send(app);
@@ -930,7 +934,7 @@ impl App {
         }
         vertex_shell::set_handoff(self.state.config.steam_deck_handoff());
         stalls.phase("shell");
-        self.kit.images.pump(&mut ui.engine());
+        self.kit.images.pump(&mut ui.engine(), self.state.config.download_max_concurrent());
         self.kit.heads.pump();
         stalls.phase("images");
         self.kit.palette = Palette::new(

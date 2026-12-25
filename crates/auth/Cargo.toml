@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
+launcher_runtime.workspace = true
 logged_fs.workspace = true
 log_redaction.workspace = true
 serde.workspace = true
